@@ -2,7 +2,7 @@
 Contributors: mehul0810
 Tags: ai, mcp, chatgpt, claude, content
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
 Stable tag: 0.9.0
 License: GPL-2.0-or-later
@@ -29,6 +29,7 @@ MCP stands for Model Context Protocol. In Aculect AI Companion, MCP gives suppor
 * Create, update, and organize WordPress content through controlled AI workflows
 * Audit internal linking, review link opportunities, and apply approved suggestions through MCP
 * Work with posts, pages, custom post types, categories, tags, comments, and media
+* Preview and confirm edits to supported existing navigation links and submenus in classic, hybrid, and block themes
 * Use block-aware content workflows instead of raw custom HTML
 * Inspect Site Editor and admin menu surfaces before planning theme or settings work
 * Review AI activity with sanitized audit logs
@@ -42,7 +43,7 @@ Setup is designed to be simple:
 3. Paste the URL when prompted by your AI app.
 4. Approve the connection on the screen that appears.
 
-After approval, Aculect AI Companion checks the connected WordPress user's permissions before every action. You can also choose exactly what your AI assistant can do and disconnect assistants at any time.
+After approval, Aculect AI Companion checks the connected WordPress user's permissions before every action. You can also choose which optional abilities each assistant can use and disconnect assistants at any time.
 
 = Provider-specific setup notes =
 
@@ -59,6 +60,7 @@ After approval, Aculect AI Companion checks the connected WordPress user's permi
 * Moderate, reply to, and bulk-manage comments
 * Upload, list, update, attach, detach, and safely rename media
 * View safe site settings, active plugins, active themes, and diagnostics
+* Edit supported existing navigation items after review; item editing does not create menus or items, or support dynamic, custom, or inline template navigation
 * Connect, pause, review, and disconnect AI assistants
 * Control which MCP abilities each assistant can use
 * Offer opt-in MCP Apps cards and review handoffs in compatible clients while keeping complete text responses for other clients
@@ -245,7 +247,7 @@ Yes. The WordPress.org preview opens a temporary WordPress Playground site with 
 
 = I use Cloudflare. Can Bot Fight Mode block the connection? =
 
-Yes. Cloudflare Bot Fight Mode can block automated MCP requests from an AI assistant before they reach WordPress. Keep Bot Fight Mode disabled for the hostname used by your Aculect AI Companion connection URL; otherwise setup and later tool calls, such as creating or updating content, may fail even after the assistant was previously connected.
+Yes. Cloudflare Bot Fight Mode can block automated MCP requests from an AI assistant before they reach WordPress. If setup or later tool calls fail, check Aculect connection diagnostics and your Cloudflare security events. Ask the site owner to review edge rules for the connection hostname before changing any protections.
 
 = I use Cloudflare. Can Flexible SSL prevent the connection from working? =
 
@@ -299,6 +301,8 @@ Composer dependencies for production releases are installed with:
 
 = 0.9.0 =
 
+* Restored discovery of existing WordPress 7.2 Core site and environment abilities while preserving WordPress permission checks and keeping new Core abilities off by default.
+* Preserved existing navigation spacer markup when WordPress 7.2 changes only the order of its HTML attributes.
 * Added confirmed editing of existing navigation links and submenus across classic, hybrid and block theme sources, with state checks and recovery revisions for block edits. Dynamic/custom navigation, inline template navigation and menu/item creation remain unsupported by the item tools.
 * Made native zero-order classic menu items readable and required an explicitly previewed positive position before editing, without automatic repositioning after an uncertain write.
 * Added opt-in MCP Apps resources and a Site Information card for compatible clients, with the existing text response preserved for other clients.

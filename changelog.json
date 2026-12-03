@@ -18,6 +18,8 @@
 			"Kept Cloudflare compatibility unverified until connection testing is completed on the intended hostname."
 		],
 		"Fixed": [
+			"Restored discovery of existing WordPress 7.2 Core site and environment abilities while preserving WordPress permission checks and keeping new Core abilities off by default.",
+			"Preserved existing navigation spacer markup when WordPress 7.2 changes only the order of its HTML attributes.",
 			"Made native zero-order classic menu items readable and required an explicitly previewed positive position before editing, without automatic repositioning after an uncertain write.",
 			"Prevented pending or contradictory post-update results from displaying completion details or completed-action links."
 		],

@@ -22,7 +22,8 @@ final class EditorContentPolicy {
 		if ( '' === trim( $content ) || strlen( $content ) > EditorRecordState::MAX_BYTES || ! function_exists( 'filter_block_content' ) || ! function_exists( 'wp_kses_post' ) ) {
 			return false;
 		}
-		if ( wp_kses_post( $content ) !== $content || filter_block_content( $content, 'post', wp_allowed_protocols() ) !== $content ) {
+		$sanitized = wp_kses_post( $content );
+		if ( ( $sanitized !== $content && ( ! $navigation || ! $this->same_after_spacer_style_reordering( $content, $sanitized ) ) ) || filter_block_content( $content, 'post', wp_allowed_protocols() ) !== $content ) {
 			return false;
 		}
 		$queue = array( array( parse_blocks( $content ), 0 ) );
@@ -48,6 +49,22 @@ final class EditorContentPolicy {
 		}
 		$result = ( new BlockKnowledgeAbilities() )->validate_block_content( array( 'content' => $content ) );
 		return true === ( $result['valid'] ?? false );
+	}
+
+	/**
+	 * Permit the 7.2 KSES attribute order for an otherwise identical native
+	 * spacer. Retain the original bytes and reject all attribute value changes.
+	 *
+	 * @param string $original  Original navigation record.
+	 * @param string $sanitized KSES-filtered navigation record.
+	 */
+	private function same_after_spacer_style_reordering( string $original, string $sanitized ): bool {
+		$reordered = preg_replace(
+			'/(<!-- wp:spacer(?: \{[^<>]*\})? -->\s*<div) (style="[^"<>]*") (aria-hidden="true" class="wp-block-spacer")(><\/div>\s*<!-- \/wp:spacer -->)/',
+			'$1 $3 $2$4',
+			$original
+		);
+		return $reordered === $sanitized;
 	}
 
 	/**

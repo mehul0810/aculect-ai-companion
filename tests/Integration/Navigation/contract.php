@@ -538,10 +538,11 @@ final class AculectNativeNavigationProof {
 	/** Refuse dynamic targets, custom content and URL changes on bound links. */
 	private function unsupported_content(): void {
 		$cases = array(
-			'page_list'    => '<!-- wp:page-list /-->',
-			'custom_block' => '<!-- wp:proof/unknown {"label":"Custom"} /-->',
-			'custom_html'  => '<!-- wp:html --><p>Custom markup</p><!-- /wp:html -->',
-			'freeform'     => '<p>Unstructured navigation</p>',
+			'page_list'                  => '<!-- wp:page-list /-->',
+			'custom_block'               => '<!-- wp:proof/unknown {"label":"Custom"} /-->',
+			'custom_html'                => '<!-- wp:html --><p>Custom markup</p><!-- /wp:html -->',
+			'freeform'                   => '<p>Unstructured navigation</p>',
+			'sanitized_spacer_attribute' => str_replace( 'class="wp-block-spacer"', 'class="wp-block-spacer" proof-unknown="discarded"', $this->markup() ),
 		);
 		foreach ( $cases as $case => $content ) {
 			$id     = $this->navigation( $content );

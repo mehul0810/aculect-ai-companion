@@ -63,6 +63,8 @@ jobs:
           - "6.9"
           - "7.0"
           - "7.1"
+          # Pin the release candidate until the official 7.2 ZIP is available.
+          - "7.2-RC4"
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

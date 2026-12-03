@@ -2,9 +2,9 @@
 Contributors: mehul0810
 Tags: ai, mcp, chatgpt, claude, content
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.8.3
+Stable tag: 0.9.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,7 @@ MCP stands for Model Context Protocol. In Aculect AI Companion, MCP gives suppor
 * Create, update, and organize WordPress content through controlled AI workflows
 * Audit internal linking, review link opportunities, and apply approved suggestions through MCP
 * Work with posts, pages, custom post types, categories, tags, comments, and media
+* Preview and confirm edits to supported existing navigation links and submenus in classic, hybrid, and block themes
 * Use block-aware content workflows instead of raw custom HTML
 * Inspect Site Editor and admin menu surfaces before planning theme or settings work
 * Review AI activity with sanitized audit logs
@@ -42,7 +43,7 @@ Setup is designed to be simple:
 3. Paste the URL when prompted by your AI app.
 4. Approve the connection on the screen that appears.
 
-After approval, Aculect AI Companion checks the connected WordPress user's permissions before every action. You can also choose exactly what your AI assistant can do and disconnect assistants at any time.
+After approval, Aculect AI Companion checks the connected WordPress user's permissions before every action. You can also choose which optional abilities each assistant can use and disconnect assistants at any time.
 
 = Provider-specific setup notes =
 
@@ -59,8 +60,19 @@ After approval, Aculect AI Companion checks the connected WordPress user's permi
 * Moderate, reply to, and bulk-manage comments
 * Upload, list, update, attach, detach, and safely rename media
 * View safe site settings, active plugins, active themes, and diagnostics
+* Edit supported existing navigation items after review; item editing does not create menus or items, or support dynamic, custom, or inline template navigation
 * Connect, pause, review, and disconnect AI assistants
 * Control which MCP abilities each assistant can use
+* Offer opt-in MCP Apps cards and review handoffs in compatible clients while keeping complete text responses for other clients
+* Provide authenticated MCP Skills and administrator-managed, site-local custom Skills without granting new permissions
+
+= MCP Apps and Skills in 0.9.0 =
+
+MCP Apps presentation is opt-in for each site and depends on support from the connected AI client. The Site Information card remains read-only. Post-update results can link to WordPress's authenticated revision review; they do not silently undo an edit. Image upload opens a WordPress-authenticated page and saves directly to that site's Media Library, not through the assistant or an Aculect relay. A later content action still needs its own permission check. Clients without MCP Apps support continue to receive the normal text result.
+
+Pattern, media, and content pickers send a selected reference to the assistant without applying a layout or inserting media. Negotiated post updates can request an exact-operation decision in WordPress. Approval records that decision; the assistant must resubmit the same request before the update can execute.
+
+Authenticated MCP Skills are guidance for compatible MCP clients, not executable tools or permission grants. Administrators can manage bounded custom Skills on their own WordPress site. Imported Skills, including replacements, stay disabled until an administrator reviews and enables them. No public Agent Skills Index is published in this version.
 
 = Supported AI Tools =
 
@@ -235,7 +247,7 @@ Yes. The WordPress.org preview opens a temporary WordPress Playground site with 
 
 = I use Cloudflare. Can Bot Fight Mode block the connection? =
 
-Yes. Cloudflare Bot Fight Mode can block automated MCP requests from an AI assistant before they reach WordPress. Keep Bot Fight Mode disabled for the hostname used by your Aculect AI Companion connection URL; otherwise setup and later tool calls, such as creating or updating content, may fail even after the assistant was previously connected.
+Yes. Cloudflare Bot Fight Mode can block automated MCP requests from an AI assistant before they reach WordPress. If setup or later tool calls fail, check Aculect connection diagnostics and your Cloudflare security events. Ask the site owner to review edge rules for the connection hostname before changing any protections.
 
 = I use Cloudflare. Can Flexible SSL prevent the connection from working? =
 
@@ -258,7 +270,7 @@ Please report security bugs found in the source code of the Aculect AI Companion
 5. Activity tab showing sanitized MCP activity across writes, reads, workflows, blocked calls, and batch jobs.
 6. Learning tab for reviewing assistant feedback and durable Aculect Intelligence suggestions.
 7. Diagnostics tab for checking endpoint, OAuth, MCP, and environment readiness.
-8. Changelog tab with the current 0.8.3 release notes.
+8. Changelog tab with the current 0.9.0 release notes.
 
 == Development ==
 
@@ -286,6 +298,26 @@ Composer dependencies for production releases are installed with:
 `composer install --no-dev --prefer-dist --optimize-autoloader`
 
 == Changelog ==
+
+= 0.9.0 =
+
+* Restored discovery of existing WordPress 7.2 Core site and environment abilities while preserving WordPress permission checks and keeping new Core abilities off by default.
+* Preserved existing navigation spacer markup when WordPress 7.2 changes only the order of its HTML attributes.
+* Added confirmed editing of existing navigation links and submenus across classic, hybrid and block theme sources, with state checks and recovery revisions for block edits. Dynamic/custom navigation, inline template navigation and menu/item creation remain unsupported by the item tools.
+* Made native zero-order classic menu items readable and required an explicitly previewed positive position before editing, without automatic repositioning after an uncertain write.
+* Added opt-in MCP Apps resources and a Site Information card for compatible clients, with the existing text response preserved for other clients.
+* Added authenticated MCP Skills discovery with three packaged core guides and site-local custom Skills managed in WordPress. Imported Skills remain disabled until reviewed and enabled.
+* Added post-update revision review, layout and pattern selection, and selection-only media and content reference pickers for supported MCP Apps, with text results preserved for other clients.
+* Added an exact-post-update approval handoff authenticated by the current WordPress user, plus a direct WordPress Media Library image-upload handoff.
+* Added read-only Agent Readiness diagnostics for plugin and site discovery surfaces.
+* Added a read-only Site Audit App with severity, evidence, recommended next steps, and a complete text fallback.
+* Completed public WebMCP lifecycle handling and delivery diagnostics, with bounded readiness checks, cancellation protection and editable-content exclusion.
+* Clarified Cloudflare connection guidance without claiming that edge challenges can be bypassed.
+* Added a review of current and proposed custom Skill content, references, dependencies, version and digest before saving or importing.
+* Separated enabled MCP features, observed request negotiation, public WebMCP delivery, and unverified host rendering in diagnostics.
+* Kept Cloudflare compatibility unverified until connection testing is completed on the intended hostname.
+* Prevented pending or contradictory post-update results from displaying completion details or completed-action links.
+* Included versioned MCP Apps assets, including both reference pickers, and packaged core Skills in production-package verification.
 
 = 0.8.3 =
 
@@ -498,6 +530,10 @@ Composer dependencies for production releases are installed with:
 * Added clearer privacy notes and extra safety checks for testing.
 
 == Upgrade Notice ==
+
+= 0.9.0 =
+
+Adds opt-in MCP Apps presentation and authenticated MCP Skills. Existing OAuth connections and text-only MCP clients retain their established behavior; visual responses depend on host support and the site opt-in.
 
 = 0.8.3 =
 

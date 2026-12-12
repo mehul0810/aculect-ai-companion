@@ -59,13 +59,21 @@ try {
 		'Settings must render without JavaScript errors.'
 	);
 
-	const removedPage = await page.goto(
-		`${ baseUrl }/wp-admin/options-general.php?page=aculect-ai-companion-workflows`
-	);
+	// The pinned WordPress 7.2 fixture distinguishes an unregistered page
+	// (404) from an existing page denied by permissions (403).
+	const removedUrl = `${ baseUrl }/wp-admin/options-general.php?page=aculect-ai-companion-workflows`;
+	const removedPage = await page.goto( removedUrl );
+	assert.equal( removedPage.url(), removedUrl );
+	assert.equal( removedPage.request().redirectedFrom(), null );
 	assert.equal(
 		removedPage.status(),
-		403,
-		'The old admin page must be inaccessible.'
+		404,
+		'The old admin page must be unregistered on WordPress 7.2.'
+	);
+	assert.equal(
+		await page.locator( '.wp-die-message' ).count(),
+		1,
+		'WordPress itself must report the missing page.'
 	);
 	assert.equal( await page.locator( '.aculect-workflow-admin' ).count(), 0 );
 

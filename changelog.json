@@ -15,16 +15,22 @@
 			"Clarified Cloudflare connection guidance without claiming that edge challenges can be bypassed.",
 			"Added a review of current and proposed custom Skill content, references, dependencies, version and digest before saving or importing.",
 			"Separated enabled MCP features, observed request negotiation, public WebMCP delivery, and unverified host rendering in diagnostics.",
-			"Kept Cloudflare compatibility unverified until connection testing is completed on the intended hostname."
+			"Kept Cloudflare compatibility unverified until connection testing is completed on the intended hostname.",
+			"Reduced repeated database queries when reviewing internal links and preparing suggestions.",
+			"Let MCP clients request shorter responses or fetch site, content and developer context in one call. Full responses remain the default.",
+			"Changed several admin screens and tables to load on demand, with a retry option if loading fails."
 		],
 		"Fixed": [
 			"Restored discovery of existing WordPress 7.2 Core site and environment abilities while preserving WordPress permission checks and keeping new Core abilities off by default.",
 			"Preserved existing navigation spacer markup when WordPress 7.2 changes only the order of its HTML attributes.",
 			"Made native zero-order classic menu items readable and required an explicitly previewed positive position before editing, without automatic repositioning after an uncertain write.",
-			"Prevented pending or contradictory post-update results from displaying completion details or completed-action links."
+			"Prevented pending or contradictory post-update results from displaying completion details or completed-action links.",
+			"Corrected indexed content searches and avoided repeating the same lookup when no match is found."
 		],
 		"Reliability": [
-			"Included versioned MCP Apps assets, including both reference pickers, and packaged core Skills in production-package verification."
+			"Included versioned MCP Apps assets, including both reference pickers, and packaged core Skills in production-package verification.",
+			"Limited how much content indexing and log cleanup run at once. Unfinished work can retry without changing retention settings.",
+			"Updated phpseclib to 3.0.59 and lcobucci/jwt to 5.6.2. Release checks now verify packaged PHP dependencies against the lock file and check on-demand assets."
 		]
 	},
 	"0.8.3": {

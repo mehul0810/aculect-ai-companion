@@ -63,8 +63,7 @@ jobs:
           - "6.9"
           - "7.0"
           - "7.1"
-          # Pin the release candidate until the official 7.2 ZIP is available.
-          - "7.2-RC4"
+          - "7.2"
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -97,9 +96,13 @@ jobs:
         env:
           WP_VERSION: ${{ matrix.wordpress }}
         run: |
+          core="https://wordpress.org/wordpress-${WP_VERSION}.zip"
+          if [[ "$WP_VERSION" == 7.2 ]]; then
+            core="$(bash bin/wordpress-72.sh)"
+          fi
           cat > .wp-env.json <<JSON
           {
-            "core": "https://wordpress.org/wordpress-${WP_VERSION}.zip",
+            "core": "${core}",
             "port": 8880,
             "testsEnvironment": false,
             "config": { "WP_ENVIRONMENT_TYPE": "local" },
@@ -111,13 +114,23 @@ jobs:
           JSON
 
       - name: Start WordPress
+        id: boot
         run: wp-env start --update
+
+      - name: Report boot failure separately from contract results
+        if: failure() && steps.boot.outcome == 'failure'
+        run: echo 'WordPress setup failed before activation. No plugin contract ran.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Require the requested core version
+        env:
+          WP_VERSION: ${{ matrix.wordpress }}
+        run: wp-env run cli wp eval "if ( get_bloginfo( 'version' ) !== '$WP_VERSION' ) { WP_CLI::error( 'Unexpected core version.' ); }"
 
       - name: Activate plugin
         run: wp-env run cli wp plugin activate aculect-ai-companion
 
       - name: Run native Abilities contract
-        run: wp-env run cli wp eval-file wp-content/plugins/aculect-ai-companion/tests/Integration/WordPressAbilities/contract.php
+        run: composer test:integration
 
       - name: Run native navigation parsing contract
         run: wp-env run cli wp eval-file wp-content/plugins/aculect-ai-companion/tests/Integration/Navigation/block-tree.php

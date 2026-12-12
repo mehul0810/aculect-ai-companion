@@ -48,6 +48,21 @@ final class ProductionPackageVerifierTest extends TestCase {
 		}
 	}
 
+	public function test_verifier_rejects_transitive_runtime_drift(): void {
+		$package = $this->package_fixture();
+		try {
+			$path = $package . '/vendor/composer/installed.json';
+			$data = json_decode( file_get_contents( $path ), true, 512, JSON_THROW_ON_ERROR );
+			$data['packages'][0]['version'] = '0.0.0';
+			$this->write_file( $path, json_encode( $data, JSON_THROW_ON_ERROR ) );
+			$result = $this->run_verifier( $package );
+			self::assertSame( 1, $result['status'] );
+			self::assertStringContainsString( 'do not match the production lock', $result['output'] );
+		} finally {
+			$this->remove_directory( dirname( $package ) );
+		}
+	}
+
 	public function test_verifier_rejects_generated_smoke_artifacts(): void {
 		$package = $this->package_fixture();
 		$this->write_file(
@@ -171,6 +186,8 @@ final class ProductionPackageVerifierTest extends TestCase {
 		$package = $parent . '/aculect-ai-companion';
 
 		self::assertTrue( mkdir( $package . '/build', 0755, true ) );
+		$lock = json_decode( file_get_contents( dirname( __DIR__, 3 ) . '/composer.lock' ), true, 512, JSON_THROW_ON_ERROR );
+		$this->write_file( $package . '/vendor/composer/installed.json', json_encode( array( 'dev' => false, 'packages' => $lock['packages'] ), JSON_THROW_ON_ERROR ) );
 		$this->write_file( $package . '/assets/js/webmcp.js', '' );
 		foreach ( array( 'src/WebMCP/WebMcpAssets.php', 'src/WebMCP/WebMcpRequestPolicy.php', 'src/Diagnostics/WebMcpReadiness.php' ) as $path ) {
 			$this->write_file( $package . '/' . $path, "<?php\n" );

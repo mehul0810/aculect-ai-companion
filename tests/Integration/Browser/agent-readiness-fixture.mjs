@@ -33,6 +33,8 @@ function bundleFixture() {
 				},
 				module: {
 					rules: [
+						// The fixture injects the production CSS below; don't bundle raw SCSS.
+						{ test: /\.scss$/, type: 'asset/source' },
 						{
 							test: /\.jsx?$/,
 							include: [
@@ -76,10 +78,23 @@ let browser;
 try {
 	await bundleFixture();
 	const bundle = await readFile( path.join( tempDir, 'fixture.js' ), 'utf8' );
-	const styles = await readFile(
-		path.join( repoRoot, 'build/style-index.css' ),
-		'utf8'
+	const manifest = JSON.parse(
+		await readFile(
+			path.join( repoRoot, 'artifacts/smoke/assets/manifest.json' ),
+			'utf8'
+		)
 	);
+	const panel = manifest.groups[ 'feature-readiness' ].find( ( name ) =>
+		/^feature-readiness\.[a-f0-9]{8}\.css$/.test( name )
+	);
+	assert.ok( panel, 'Build the production agent readiness stylesheet first' );
+	const styles =
+		( await readFile( path.join( repoRoot, 'build', panel ), 'utf8' ) ) +
+		'\n' +
+		( await readFile(
+			path.join( repoRoot, 'build/style-index.css' ),
+			'utf8'
+		) );
 	browser = await chromium.launch();
 	const page = await browser.newPage( {
 		viewport: { width: 1440, height: 900 },

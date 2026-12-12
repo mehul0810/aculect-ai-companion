@@ -1,4 +1,5 @@
 import { Button, Icon } from '@wordpress/components';
+import './agent-readiness.scss';
 import { copy } from '@wordpress/icons';
 import {
 	AGENT_READINESS_STATUSES,

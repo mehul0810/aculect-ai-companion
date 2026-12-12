@@ -69,6 +69,23 @@ final class PendingOperationApprovalStoreTest extends TestCase {
 		parent::tearDown();
 	}
 
+	public function test_invalid_summary_is_rejected_before_persistence(): void {
+		$result = $this->store()->create(
+			'content_update',
+			array( 'target' => array( 'id' => 81 ) ),
+			array(),
+			'client-1',
+			'edit_post',
+			array( 81 ),
+			'access-token-1',
+			hash( 'sha256', 'approval-policy' )
+		);
+		self::assertInstanceOf( \WP_Error::class, $result );
+		self::assertSame( 'approval_summary_invalid', $result->get_error_code() );
+		self::assertSame( array(), $this->wpdb->rows );
+		self::assertSame( array(), $GLOBALS['aculect_ai_companion_test_scheduled_events'] );
+	}
+
 	public function test_create_encrypts_exact_payload_and_binds_actor_site_client_and_fingerprint(): void {
 		$store = $this->store();
 		$id    = $store->create(

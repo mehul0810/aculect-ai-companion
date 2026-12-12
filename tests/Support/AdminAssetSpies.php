@@ -20,6 +20,13 @@ if ( ! function_exists( 'wp_localize_script' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wp_style_add_data' ) ) {
+	function wp_style_add_data( mixed ...$args ): bool {
+		$GLOBALS['aculect_ai_companion_test_admin_assets']['style_data'][] = $args;
+		return true;
+	}
+}
+
 if ( ! function_exists( 'wp_enqueue_style' ) ) {
 	function wp_enqueue_style( mixed ...$args ): void {
 		$GLOBALS['aculect_ai_companion_test_admin_assets']['styles'][] = $args;

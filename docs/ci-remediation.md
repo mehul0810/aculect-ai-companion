@@ -10,20 +10,20 @@ The stable required-check name is **Required CI**. It runs even when upstream jo
 
 | Proof | Owner after consolidation |
 | --- | --- |
-| Composer validation, PHP lint/WPCS/PHPStan/unit tests and modularity | Quality, build and package |
-| JavaScript tests, asset build and runtime dependency audits | Quality, build and package |
-| Production dependency/package-content verification | Quality, build and package; one canonical ZIP |
+| Composer validation, PHP lint/WPCS/PHPStan/unit tests, coverage guard, audit and modularity | PHP 8.2 quality |
+| JavaScript tests, asset build and runtime dependency audits | JavaScript, build and package |
+| Production dependency/package-content verification | JavaScript, build and package; one canonical ZIP |
 | PHP baseline and compatibility | PHP 8.2 quality gate plus `compatibility.yml` PHP 8.3, 8.4 and 8.5 syntax + unit matrix |
 | MySQL 8.0 + MariaDB 10.11 execution-worker concurrency | Shared Real Database Proofs, isolated claims database |
 | MySQL 8.0 + MariaDB 10.11 OAuth migration/joins | Same services, separate OAuth database |
-| Native WordPress Abilities | Separate `compatibility.yml` job for WordPress 6.9, 7.0 and 7.1 |
+| Native WordPress Abilities | Separate `compatibility.yml` job for WordPress 6.9, 7.0, 7.1 and verified final 7.2 |
 | Broad browser/admin UI proof | Local `npm run smoke:release-ui` with safe disposable-site inputs |
 | Packaged OAuth | Always-selected OAuth job in `package-proof.yml`, using the canonical ZIP |
 | Packaged settings and removed workflow routes | Separate release job in `package-proof.yml`, using the same canonical ZIP |
 | Memory batch/history, review rollback, migration CAS and sync replay | Same disposable release WordPress environment, guarded localhost:8882 only |
-| PHP scanning | Separate Semgrep job in `security.yml` on full/release validation and Wednesday schedule |
-| Secrets scanning | Every Quality job, including documentation-only PRs |
-| JavaScript security | Separate CodeQL job in `security.yml`, plus its Monday schedule |
+| PHP scanning | Separate Semgrep job in `security.yml` on production PHP changes, full/release validation and Wednesday schedule |
+| Secrets scanning | Separate always-on job, including documentation-only PRs |
+| JavaScript security | Separate CodeQL job in `security.yml` for production scripts, full validation and the Monday schedule |
 
 A full applicable run builds assets and the package once. Exact artifact names and SHA-256 travel through job outputs so packaged OAuth and release Plugin Check consume the same immutable ZIP.
 
@@ -31,7 +31,7 @@ Database suites run against separate fresh claims and OAuth databases in each sh
 
 Database checks have one workflow owner. The former manual OAuth and execution-claims launchers have been removed; use the main CI workflow's manual full validation when a branch needs an explicit hosted run.
 
-There are seven retained workflow files. Compatibility, security and package proof group related definitions while keeping their matrix/scanner/runtime jobs independent. Quality remains the single package builder. Both publishers require full CI with the release proof enabled; the proof scripts, destructive-fixture guards, version matrices, scanner schedules, action pins and publication effects remain unchanged.
+There are seven retained workflow files. Compatibility, security and package proof group related definitions while keeping their matrix/scanner/runtime jobs independent. After selection, PHP quality, the JS/package job and selected proof families run in parallel; the SHA-pinned package consumer waits for the JS/package job. Secrets scanning runs independently. Both publishers require full CI with the release proof enabled; the disposable fixture guards, scanner schedules and publication boundaries stay in place.
 
 ## Selection rules
 
@@ -50,9 +50,9 @@ Tests in `tests/js/ci-changes.test.mjs` cover selection, event ranges, rename ha
 
 ## Package and release contract
 
-The Quality job is the single owner of package creation from the exact event commit. `bin/ci-package.sh` stages into a new temporary directory, verifies production contents, normalizes package timestamps/file ordering, and generates the single canonical `aculect-ai-companion.zip` plus SHA256 checksum.
+The JavaScript, build and package job is the single owner of package creation from the exact event commit. `bin/ci-package.sh` stages into a new temporary directory, verifies production contents, normalizes package timestamps/file ordering, and generates the single canonical `aculect-ai-companion.zip` plus SHA256 checksum.
 
-Release/prerelease workflows call full CI with `release-proof: true`. The shared `package-proof.yml` always runs OAuth and additionally runs its isolated release job when requested. The release job verifies the artifact digest, runs Plugin Check, then memory rollback/migration/replay and bounded settings/removed-route browser checks on the installed ZIP. It installs browser dependencies with the asset Node version before switching to the proven Node 20 wp-env runtime, and keeps port 8882 required by the destructive fixture's guard. OAuth keeps its separate runner and port 8884. Neither job rebuilds the package. Family and outer CI gates must succeed before publishing. Only the final publishing job has repository write permission. Production retains exact tag/main ancestry and version checks and verifies that the tag resolves to the checked-out event commit.
+Release/prerelease workflows call full CI with `release-proof: true`. The shared `package-proof.yml` always runs OAuth and additionally runs its isolated release job when requested. The release job verifies the artifact digest, runs Plugin Check and the native Abilities contract on checksum-verified final 7.2, then memory rollback/migration/replay and bounded settings/removed-route browser checks on the installed ZIP. Both jobs install just the three exact Playwright packages with npm ci from a checked projection of the asset lock using the asset Node version before switching to the proven Node 20 wp-env runtime, and keeps port 8882 required by the destructive fixture's guard. OAuth keeps its separate runner and port 8884. Neither job rebuilds the package. Family and outer CI gates must succeed before publishing. Only the final publishing job has repository write permission. Production retains exact tag/main ancestry and version checks and verifies that the tag resolves to the checked-out event commit.
 
 Existing release assets are compared before production deployment. Identical files are left untouched; mismatches fail rather than using `--clobber`. Publishing retains WordPress.org deployment before attaching missing production assets. Old differently named assets are not removed automatically.
 
@@ -84,7 +84,7 @@ The previous cleanup removed unused definitions and manual wrappers. This phase 
 
 | Workflow | Responsibility |
 | --- | --- |
-| `ci.yml` | PR/manual entry, changed-file selection, Quality/build/package, required-result aggregation |
+| `ci.yml` | PR/manual entry, changed-file selection, separate PHP and JS/build/package jobs, secrets scan, required-result aggregation |
 | `compatibility.yml` | Separate PHP and WordPress matrix jobs; inputs preserve current selective execution |
 | `database-proof.yml` | Shared MySQL/MariaDB services with isolated claims and OAuth databases |
 | `security.yml` | Separate Semgrep and CodeQL jobs, reusable/manual entry, and weekly schedules |

@@ -27,6 +27,7 @@ $required_paths = array(
 	'build/style-index.css',
 	'build/style-index-rtl.css',
 	'vendor/autoload.php',
+	'vendor/composer/installed.json',
 	'assets/js/webmcp.js',
 	'src/WebMCP/WebMcpAssets.php',
 	'src/WebMCP/WebMcpRequestPolicy.php',
@@ -89,6 +90,7 @@ $forbidden_paths = array(
 	'composer.json',
 	'composer.lock',
 	'eslint.config.cjs',
+	'webpack.config.js',
 	'node_modules',
 	'package-lock.json',
 	'package.json',
@@ -140,6 +142,23 @@ foreach ( $iterator as $file ) {
 
 $root_composer_file      = $root_dir . '/composer.json';
 $installed_composer_file = $release_dir . '/vendor/composer/installed.json';
+
+// Compare the complete runtime lock, including transitive version and source drift.
+if ( is_file( $installed_composer_file ) ) {
+	$lock      = json_decode( (string) file_get_contents( $root_dir . '/composer.lock' ), true, 512, JSON_THROW_ON_ERROR );
+	$inventory = json_decode( (string) file_get_contents( $installed_composer_file ), true, 512, JSON_THROW_ON_ERROR );
+	$identity  = static function ( array $packages ): array {
+		$rows = array();
+		foreach ( $packages as $package ) {
+			$rows[] = array( $package['name'], $package['version'], $package['source']['reference'] ?? null, $package['dist']['reference'] ?? null );
+		}
+		sort( $rows );
+		return $rows;
+	};
+	if ( false !== ( $inventory['dev'] ?? null ) || $identity( $lock['packages'] ) !== $identity( $inventory['packages'] ?? array() ) ) {
+		$failures[] = 'Installed Composer packages do not match the production lock.';
+	}
+}
 
 if ( file_exists( $root_composer_file ) && file_exists( $installed_composer_file ) ) {
 	$root_composer = json_decode( (string) file_get_contents( $root_composer_file ), true );

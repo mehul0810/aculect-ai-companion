@@ -42,7 +42,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: bash bin/ci-browser-install.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "20.19.0"
@@ -64,6 +64,7 @@ jobs:
         run: |
           # Waiting for fixture boot is not a retry of a failed OAuth request.
           for attempt in $(seq 1 12); do
+            echo "Waiting for the OAuth fixture ($attempt/12)"
             if wp-env run cli wp core is-installed >/dev/null 2>&1; then
               break
             fi
@@ -73,7 +74,7 @@ jobs:
           wp-env run cli wp plugin activate aculect-ai-companion
           wp-env run cli wp user create workflow-admin workflow-admin@example.test --role=administrator --user_pass=workflow-admin-password
           wp-env run cli env ACULECT_OAUTH_FIXTURE_OPT_IN=1 wp eval 'require "wp-content/aculect-oauth-proof/setup.php";'
-          npx playwright install --with-deps chromium
+          node_modules/.bin/playwright install --with-deps chromium
       - name: Prove OAuth contract without retries
         id: oauth
         env:
@@ -120,7 +121,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - name: Install locked browser dependencies
-        run: npm ci
+        run: bash bin/ci-browser-install.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           # Keep wp-env on its proven runtime; assets are already in the ZIP.
@@ -128,14 +129,17 @@ jobs:
       - name: Configure disposable packaged WordPress
         run: |
           PLUGIN_DIR="$(realpath release/aculect-ai-companion)"
+          CORE_DIR="$(bash bin/wordpress-72.sh)"
           cat > .wp-env.json <<JSON
           {
-            "core": "https://wordpress.org/wordpress-7.1.zip",
+            "core": "${CORE_DIR}",
             "port": 8882,
+            "config": { "WP_ENVIRONMENT_TYPE": "local" },
             "testsEnvironment": false,
             "plugins": ["https://downloads.wordpress.org/plugin/plugin-check.zip"],
             "mappings": {
               "wp-content/plugins/aculect-ai-companion": "${PLUGIN_DIR}",
+              "wp-content/aculect-abilities-proof": "${GITHUB_WORKSPACE}/tests/Integration/WordPressAbilities",
               "wp-content/aculect-memory-proofs": "${GITHUB_WORKSPACE}/tests/Integration/Memory"
             }
           }
@@ -146,6 +150,7 @@ jobs:
       - name: Check installable plugin
         run: |
           for attempt in $(seq 1 12); do
+            echo "Waiting for the packaged fixture ($attempt/12)"
             if wp-env run cli wp core is-installed >/dev/null 2>&1; then
               break
             fi
@@ -154,10 +159,12 @@ jobs:
           wp-env run cli wp core is-installed
           wp-env run cli wp plugin activate aculect-ai-companion
           wp-env run cli wp plugin check aculect-ai-companion --format=json --ignore-warnings --exclude-files=.wp-env.json --slug=aculect-ai-companion --require=./wp-content/plugins/plugin-check/cli.php
+      - name: Check native Abilities on the installed ZIP and final WordPress 7.2
+        run: wp-env run cli wp eval-file wp-content/aculect-abilities-proof/contract.php isolated 7.2
       - name: Prove memory rollback, migration and sync on the installed ZIP
         run: wp-env run cli wp --user=admin eval-file wp-content/aculect-memory-proofs/wp-memory-proof.php aculect-disposable-memory-proof --use-include
       - name: Install Chromium for packaged admin proof
-        run: npx playwright install --with-deps chromium
+        run: node_modules/.bin/playwright install --with-deps chromium
       - name: Create disposable browser administrator
         run: wp-env run cli wp user create workflow-admin workflow-admin@example.test --role=administrator --user_pass=workflow-admin-password
       - name: Prove packaged settings and removed workflow routes

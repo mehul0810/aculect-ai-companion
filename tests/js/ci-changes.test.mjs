@@ -82,6 +82,14 @@ test( 'frontend requires quality and keeps browser proof local', () => {
 	}
 } );
 
+test( 'production edits request the matching scanner', () => {
+	assert.equal(
+		classifyChanges( [ 'src/Admin/SettingsPage.php' ] ).security,
+		true
+	);
+	assert.equal( classifyChanges( [ 'src/index.js' ] ).codeql, true );
+} );
+
 test( 'memory integration-only edits remain in the quality lane', () => {
 	const result = classifyChanges( [
 		'tests/Integration/Memory/wp-memory-proof.php',
@@ -102,8 +110,10 @@ test( 'release package proof keeps the guarded memory runtime and locked browser
 		new URL( '../../.github/workflows/package-proof.yml', import.meta.url ),
 		'utf8'
 	);
+	const install = 'run: bash bin/ci-browser-install.sh';
+	assert.equal( workflow.split( install ).length - 1, 2 );
 	assert.ok(
-		workflow.indexOf( 'run: npm ci' ) <
+		workflow.indexOf( install ) <
 			workflow.indexOf( 'node-version: "20.19.0"' )
 	);
 	assert.ok(
@@ -209,7 +219,10 @@ test( 'aggregate rejects unexpectedly skipped, cancelled, failed or missing requ
 	const flags = classifyChanges( [], true );
 	const names = [ 'database', 'compatibility', 'security', 'package-proof' ];
 	const needs = {
-		quality: {
+		quality: { result: 'success' },
+		php: { result: 'success' },
+		secrets: { result: 'success' },
+		scope: {
 			result: 'success',
 			outputs: Object.fromEntries(
 				Object.entries( flags ).map( ( [ key, value ] ) => [
@@ -241,7 +254,10 @@ test( 'aggregate rejects unexpectedly skipped, cancelled, failed or missing requ
 test( 'aggregate allows only detector-authorized skips', () => {
 	const names = [ 'database', 'compatibility', 'security', 'package-proof' ];
 	const needs = {
-		quality: {
+		quality: { result: 'skipped' },
+		php: { result: 'skipped' },
+		secrets: { result: 'success' },
+		scope: {
 			result: 'success',
 			outputs: Object.fromEntries(
 				checks.map( ( name ) => [ name, 'false' ] )
@@ -255,9 +271,9 @@ test( 'aggregate allows only detector-authorized skips', () => {
 	assert.deepEqual(
 		failedChecks( {
 			...needs,
-			quality: { result: 'success', outputs: {} },
+			scope: { result: 'success', outputs: {} },
 		} ),
-		[ 'quality' ]
+		[ 'scope' ]
 	);
 	assert.deepEqual(
 		failedChecks( {
@@ -314,9 +330,10 @@ test( 'consolidated workflows retain supported integration proofs', () => {
 		assert.ok( compatibility.includes( version ) );
 	}
 	assert.match( ci, /php-version: "8\.2"/ );
-	for ( const version of [ '"6.9"', '"7.0"', '"7.1"' ] ) {
+	for ( const version of [ '"6.9"', '"7.0"', '"7.1"', '"7.2"' ] ) {
 		assert.ok( compatibility.includes( version ) );
 	}
+	assert.doesNotMatch( compatibility, /"7\.2-(?:beta|RC)/i );
 	assert.match( ci, /name: PHP and WordPress compatibility/ );
 	assert.match( ci, /name: Required CI\n    if: always\(\)/ );
 } );

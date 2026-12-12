@@ -22,6 +22,7 @@ src/admin-settings.js
 .editorconfig
 .nvmrc
 eslint.config.cjs
+webpack.config.js
 .gitignore
 phpcs.xml.dist
 phpunit.xml.dist

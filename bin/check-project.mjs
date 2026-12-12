@@ -2,7 +2,13 @@
 // Shared local/hosted validation. Never publishes or changes OAuth behavior.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,13 +16,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath( new URL( '..', import.meta.url ) );
 
 export function checkPlan( mode ) {
-	if ( ! [ 'ci', 'local', 'release' ].includes( mode ) ) {
-		throw new Error( 'Expected ci, local or release.' );
+	if (
+		! [ 'ci', 'ci-php', 'ci-assets', 'fast', 'local', 'release' ].includes(
+			mode
+		)
+	) {
+		throw new Error( 'Unknown validation mode.' );
 	}
 	const plan = [
 		[ 'composer', 'validate', '--strict' ],
 		[ 'composer', 'lint:php' ],
 		[ 'composer', 'check:modularity' ],
+		[ 'composer', 'analyse:coverage' ],
 		[ 'composer', 'analyse' ],
 		[ 'composer', 'test:unit' ],
 		[ 'composer', 'lint:wpcs' ],
@@ -25,6 +36,27 @@ export function checkPlan( mode ) {
 		[ 'composer', 'audit', '--locked', '--no-dev' ],
 		[ 'npm', 'audit', '--omit=dev' ],
 	];
+	if ( mode === 'ci-php' || mode === 'ci-assets' ) {
+		const executable = mode === 'ci-php' ? 'composer' : 'npm';
+		return plan.filter( ( command ) => command[ 0 ] === executable );
+	}
+	if ( mode === 'fast' ) {
+		return [
+			...plan.filter( ( command ) =>
+				[ 'validate', 'check:modularity', 'analyse:coverage' ].includes(
+					command[ 1 ]
+				)
+			),
+			[
+				'composer',
+				'test:unit',
+				'--',
+				'--filter',
+				'ProductionPackageVerifierTest|McpApprovalQueueTest|PendingOperationApprovalStoreTest|SettingsPageTest|McpDiscoveryDeterminismTest',
+			],
+			[ 'npm', 'run', 'test:js' ],
+		];
+	}
 	if ( mode !== 'ci' ) {
 		plan.push(
 			[ 'npm', 'run', 'lint:js', '--', '--quiet' ],
@@ -141,6 +173,7 @@ export function main( args = process.argv.slice( 2 ) ) {
 		...state(),
 		status: 'running',
 		completed: [],
+		timings: [],
 	};
 	const output = join(
 		root,
@@ -156,7 +189,15 @@ export function main( args = process.argv.slice( 2 ) ) {
 		}
 		for ( const command of plan ) {
 			receipt.stage = command.join( ' ' );
-			run( command );
+			const start = performance.now();
+			try {
+				run( command );
+			} finally {
+				receipt.timings.push( {
+					command: receipt.stage,
+					ms: Math.round( performance.now() - start ),
+				} );
+			}
 			receipt.completed.push( receipt.stage );
 		}
 		if ( mode === 'release' ) {
@@ -184,6 +225,25 @@ export function main( args = process.argv.slice( 2 ) ) {
 				? 'Local release preflight only; hosted packaged OAuth, security and compatibility gates remain required. Run smoke:release-ui locally when browser proof applies.'
 				: 'Development validation; not release authorization.';
 		writeFileSync( output, JSON.stringify( receipt, null, 2 ) + '\n' );
+		if ( process.env.GITHUB_STEP_SUMMARY ) {
+			appendFileSync(
+				process.env.GITHUB_STEP_SUMMARY,
+				[
+					'### ' + mode + ': ' + receipt.status,
+					'| Check | Seconds |',
+					'| --- | ---: |',
+					...receipt.timings.map(
+						( row ) =>
+							'| ' +
+							row.command +
+							' | ' +
+							( row.ms / 1000 ).toFixed( 2 ) +
+							' |'
+					),
+					'',
+				].join( '\n' )
+			);
+		}
 		process.stdout.write( `Validation receipt: ${ output }\n` );
 	}
 }

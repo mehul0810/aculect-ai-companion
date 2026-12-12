@@ -37,10 +37,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'release' && github.event_name != 'workflow_call' }}
 
 jobs:
-  quality:
-    name: Quality, build and package
+  scope:
+    name: Select checks
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 4
     outputs:
       quality: ${{ steps.scope.outputs.quality }}
       claims: ${{ steps.scope.outputs.claims }}
@@ -48,8 +48,6 @@ jobs:
       wordpress: ${{ steps.scope.outputs.wordpress }}
       security: ${{ steps.scope.outputs.security }}
       codeql: ${{ steps.scope.outputs.codeql }}
-      artifact-name: aculect-ai-companion-package-${{ github.sha }}-${{ github.run_attempt }}
-      sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -59,6 +57,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
 
       - name: Classify complete event diff
         id: scope
@@ -66,8 +65,37 @@ jobs:
           CI_FULL: ${{ inputs.full || inputs.release-proof }}
         run: node bin/ci-changes.mjs
 
+  secrets:
+    name: Repository secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Scan repository secrets
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.176.0
+          semgrep scan --config p/secrets --exclude vendor --exclude node_modules
+          --exclude release --metrics=off --error .
+
+  php:
+    name: PHP 8.2 quality
+    needs: scope
+    if: needs.scope.outputs.quality == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
       - name: Setup PHP
-        if: steps.scope.outputs.quality == 'true'
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
         with:
           php-version: "8.2"
@@ -75,7 +103,6 @@ jobs:
           tools: composer:v2
 
       - name: Cache Composer downloads
-        if: steps.scope.outputs.quality == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/composer/files
@@ -83,59 +110,93 @@ jobs:
           restore-keys: composer-${{ runner.os }}-php82-
 
       - name: Install locked development dependencies
-        if: steps.scope.outputs.quality == 'true'
         run: composer install --prefer-dist --no-progress --no-interaction
 
       - name: Enforce modularity ratchet for pull requests
-        if: steps.scope.outputs.quality == 'true' && github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: php bin/check-modularity.php --config=.codex/modularity-rules.php --changed-from="origin/${BASE_REF}"
 
       - name: Require PHPStan baseline justification when baseline changes
-        if: steps.scope.outputs.quality == 'true' && github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if ! git diff --name-only "origin/${BASE_REF}"...HEAD | grep -qx 'phpstan-baseline.neon'; then
+          if git diff --quiet "origin/${BASE_REF}"...HEAD -- phpstan-baseline.neon; then
             exit 0
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then
+              exit "$status"
+            fi
           fi
 
-          if ! printf '%s\n' "$PR_BODY" | grep -Eq '^[[:space:]-]*PHPStan baseline justification:\s+\S+'; then
+          if ! grep -Eq '^[[:space:]-]*PHPStan baseline justification:\s+\S+' <<< "$PR_BODY"; then
             echo "::error::phpstan-baseline.neon changed. Add a non-empty 'PHPStan baseline justification:' line to the PR body before merging."
             exit 1
           fi
 
+      - name: Validate PHP and dependencies
+        run: node bin/check-project.mjs ci-php
+
+  quality:
+    name: JavaScript, build and package
+    needs: scope
+    if: needs.scope.outputs.quality == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      quality: ${{ needs.scope.outputs.quality }}
+      artifact-name: aculect-ai-companion-package-${{ github.sha }}-${{ github.run_attempt }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: "8.2"
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/composer/files
+          key: composer-production-${{ runner.os }}-php82-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-production-${{ runner.os }}-php82-
+
+      - name: Validate workflow syntax
+        run: bash bin/lint-workflows.sh
+
       - name: Install locked JavaScript dependencies
-        if: steps.scope.outputs.quality == 'true'
-        run: npm ci
+        run: npm ci --no-audit
 
-      - name: Run essential quality checks and build once
-        if: steps.scope.outputs.quality == 'true'
-        run: npm run check:ci
-
-      - name: Scan repository secrets
-        run: >-
-          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.176.0
-          semgrep scan --config p/secrets --exclude vendor --exclude node_modules
-          --exclude release --metrics=off --error .
+      - name: Test assets and build once
+        run: node bin/check-project.mjs ci-assets
 
       - name: Install production Composer dependencies
-        if: steps.scope.outputs.quality == 'true'
         run: composer install --no-dev --prefer-dist --optimize-autoloader --no-progress --no-interaction
 
       - name: Package and verify the canonical production archive
-        if: steps.scope.outputs.quality == 'true'
         run: bash bin/ci-package.sh
 
       - name: Record immutable package checksum
-        if: steps.scope.outputs.quality == 'true'
         id: digest
-        run: echo "sha256=$(cut -d ' ' -f 1 release/aculect-ai-companion.zip.sha256)" >> "$GITHUB_OUTPUT"
+        run: |
+          digest="$(cut -d ' ' -f 1 release/aculect-ai-companion.zip.sha256)"
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+          echo "Package: $GITHUB_SHA, SHA-256 $digest" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload canonical package
-        if: steps.scope.outputs.quality == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aculect-ai-companion-package-${{ github.sha }}-${{ github.run_attempt }}
@@ -147,34 +208,34 @@ jobs:
 
   database:
     name: Real database proofs
-    needs: quality
-    if: needs.quality.outputs.claims == 'true' || needs.quality.outputs.oauth == 'true'
+    needs: scope
+    if: needs.scope.outputs.claims == 'true' || needs.scope.outputs.oauth == 'true'
     uses: ./.github/workflows/database-proof.yml
     with:
-      claims: ${{ needs.quality.outputs.claims == 'true' }}
-      oauth: ${{ needs.quality.outputs.oauth == 'true' }}
+      claims: ${{ needs.scope.outputs.claims == 'true' }}
+      oauth: ${{ needs.scope.outputs.oauth == 'true' }}
 
   compatibility:
     name: PHP and WordPress compatibility
-    needs: quality
-    if: needs.quality.outputs.quality == 'true' || needs.quality.outputs.wordpress == 'true'
+    needs: scope
+    if: needs.scope.outputs.quality == 'true' || needs.scope.outputs.wordpress == 'true'
     uses: ./.github/workflows/compatibility.yml
     with:
-      php: ${{ needs.quality.outputs.quality == 'true' }}
-      wordpress: ${{ needs.quality.outputs.wordpress == 'true' }}
+      php: ${{ needs.scope.outputs.quality == 'true' }}
+      wordpress: ${{ needs.scope.outputs.wordpress == 'true' }}
 
   security:
     name: PHP and JavaScript security
-    needs: quality
-    if: needs.quality.outputs.security == 'true' || needs.quality.outputs.codeql == 'true'
+    needs: scope
+    if: needs.scope.outputs.security == 'true' || needs.scope.outputs.codeql == 'true'
     permissions:
       actions: read
       contents: read
       security-events: write
     uses: ./.github/workflows/security.yml
     with:
-      php: ${{ needs.quality.outputs.security == 'true' }}
-      codeql: ${{ needs.quality.outputs.codeql == 'true' }}
+      php: ${{ needs.scope.outputs.security == 'true' }}
+      codeql: ${{ needs.scope.outputs.codeql == 'true' }}
 
   package-proof:
     name: Exact package proofs
@@ -189,7 +250,7 @@ jobs:
   required:
     name: Required CI
     if: always()
-    needs: [quality, database, compatibility, security, package-proof]
+    needs: [scope, secrets, php, quality, database, compatibility, security, package-proof]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

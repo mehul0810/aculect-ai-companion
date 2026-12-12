@@ -209,7 +209,7 @@ final class McpResourceRegistry {
 	 * @param array<string, mixed> $data Resource data.
 	 */
 	private function json( array $data ): string {
-		$json = wp_json_encode( $data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
+		$json = wp_json_encode( $data, JSON_UNESCAPED_SLASHES );
 
 		return false === $json ? '{}' : $json;
 	}

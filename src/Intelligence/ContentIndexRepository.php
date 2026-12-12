@@ -219,12 +219,45 @@ final class ContentIndexRepository {
 	}
 
 	/**
+	 * Find a section within its parent, including legacy numeric row IDs.
+	 *
+	 * @param int    $post_id  Parent ID.
+	 * @param string $chunk_id Section key or numeric row ID.
+	 * @return array<string, mixed>
+	 */
+	public function content_chunk( int $post_id, string $chunk_id ): array {
+		global $wpdb;
+
+		$numeric = ctype_digit( $chunk_id );
+		if ( $post_id <= 0 || '' === $chunk_id || ( $numeric && (string) (int) $chunk_id !== $chunk_id ) ) {
+			return array();
+		}
+
+		$lookup = $numeric ? 'chunks.id = %d' : 'chunks.chunk_id = %s';
+		$row    = $wpdb->get_row(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The final placeholder type depends on the ID format.
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Both lookup predicates are fixed literals.
+				"SELECT chunks.*, idx.title, idx.post_type, idx.post_status, idx.permalink, idx.stale FROM %i chunks INNER JOIN %i idx ON idx.object_id = chunks.object_id WHERE chunks.object_id = %d AND {$lookup} LIMIT 1",
+				Installer::content_chunks_table(),
+				Installer::content_index_table(),
+				$post_id,
+				$numeric ? (int) $chunk_id : $chunk_id
+			),
+			ARRAY_A
+		);
+
+		return is_array( $row ) ? $this->public_chunk_row( $row, 'full' ) : array();
+	}
+
+	/**
 	 * Search indexed content rows.
 	 *
 	 * @param array<string, mixed> $args Search arguments.
+	 * @param bool                 $keep_lookahead Retain the extra row for an access-aware caller.
 	 * @return array<string, mixed>
 	 */
-	public function search_items( array $args ): array {
+	public function search_items( array $args, bool $keep_lookahead = false ): array {
 		global $wpdb;
 
 		$page     = max( 1, absint( $args['page'] ?? 1 ) );
@@ -239,7 +272,7 @@ final class ContentIndexRepository {
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic filters add a variable number of placeholder values via argument unpacking.
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WHERE clause is built from fixed fragments and placeholder values in content_where_clause().
-				"SELECT * FROM %i {$where['sql']} ORDER BY stale ASC, modified_gmt DESC, object_id DESC LIMIT %d OFFSET %d",
+				"SELECT object_id, post_type, post_status, title, slug, permalink, excerpt, summary, word_count, content_hash, indexed_at, modified_gmt, stale, metadata FROM %i {$where['sql']} ORDER BY stale ASC, modified_gmt DESC, object_id DESC LIMIT %d OFFSET %d",
 				...array_merge( array( $table ), $where['values'], array( $limit, $offset ) )
 			),
 			ARRAY_A
@@ -247,7 +280,7 @@ final class ContentIndexRepository {
 
 		$rows     = is_array( $rows ) ? $rows : array();
 		$has_more = ! $count && count( $rows ) > $per_page;
-		$rows     = $has_more ? array_slice( $rows, 0, $per_page ) : $rows;
+		$rows     = $has_more && ! $keep_lookahead ? array_slice( $rows, 0, $per_page ) : $rows;
 
 		$result = array(
 			'items'    => array_map( array( $this, 'public_content_row' ), $rows ),
@@ -279,9 +312,10 @@ final class ContentIndexRepository {
 	 * Search indexed content chunks.
 	 *
 	 * @param array<string, mixed> $args Search arguments.
+	 * @param bool                 $keep_lookahead Retain the extra row for an access-aware caller.
 	 * @return array<string, mixed>
 	 */
-	public function search_chunks( array $args ): array {
+	public function search_chunks( array $args, bool $keep_lookahead = false ): array {
 		global $wpdb;
 
 		$page      = max( 1, absint( $args['page'] ?? 1 ) );
@@ -305,7 +339,7 @@ final class ContentIndexRepository {
 
 		$rows     = is_array( $rows ) ? $rows : array();
 		$has_more = ! $count && count( $rows ) > $per_page;
-		$rows     = $has_more ? array_slice( $rows, 0, $per_page ) : $rows;
+		$rows     = $has_more && ! $keep_lookahead ? array_slice( $rows, 0, $per_page ) : $rows;
 		$context  = $this->context( $args );
 
 		$result = array(
@@ -1278,8 +1312,8 @@ final class ContentIndexRepository {
 
 		$query = $this->text( $args['query'] ?? '', 200 );
 		if ( '' !== $query ) {
-			$fulltext = $this->fulltext_query( $query );
-			if ( '' !== $fulltext && $this->use_fulltext_search() ) {
+			$fulltext = IndexSearchText::boolean_query( $query );
+			if ( '' !== $fulltext ) {
 				$clauses[] = 'MATCH(title, summary, search_text) AGAINST (%s IN BOOLEAN MODE)';
 				$values[]  = $fulltext;
 			} else {
@@ -1476,8 +1510,8 @@ final class ContentIndexRepository {
 
 		$query = $this->text( $args['query'] ?? '', 200 );
 		if ( '' !== $query ) {
-			$fulltext = $this->fulltext_query( $query );
-			if ( '' !== $fulltext && $this->use_fulltext_search() ) {
+			$fulltext = IndexSearchText::boolean_query( $query );
+			if ( '' !== $fulltext ) {
 				$clauses[] = '(MATCH(chunks.heading, chunks.text) AGAINST (%s IN BOOLEAN MODE) OR idx.title LIKE %s)';
 				$values[]  = $fulltext;
 				$values[]  = '%' . $wpdb->esc_like( $query ) . '%';
@@ -1649,13 +1683,6 @@ final class ContentIndexRepository {
 	}
 
 	/**
-	 * Return whether indexed search should prefer MySQL full-text predicates.
-	 */
-	private function use_fulltext_search(): bool {
-		return (bool) apply_filters( 'aculect_ai_companion_content_index_use_fulltext', true );
-	}
-
-	/**
 	 * Return a normalized boolean argument.
 	 *
 	 * @param mixed $value   Raw argument value.
@@ -1681,33 +1708,6 @@ final class ContentIndexRepository {
 		}
 
 		return $default;
-	}
-
-	/**
-	 * Build a bounded boolean-mode full-text query from assistant search text.
-	 *
-	 * @param string $query Raw query.
-	 */
-	private function fulltext_query( string $query ): string {
-		$text   = strtolower( wp_strip_all_tags( $query ) );
-		$tokens = preg_split( '/\s+/', $text );
-		$tokens = false === $tokens ? array() : $tokens;
-		$terms  = array();
-
-		foreach ( $tokens as $token ) {
-			$token = preg_replace( '/[^\pL\pN_-]+/u', '', $token ) ?? '';
-			$token = trim( $token, '_-' );
-			if ( strlen( $token ) < 3 ) {
-				continue;
-			}
-
-			$terms[] = '+' . $token . '*';
-			if ( count( $terms ) >= 8 ) {
-				break;
-			}
-		}
-
-		return implode( ' ', array_values( array_unique( $terms ) ) );
 	}
 
 	/**

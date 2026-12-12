@@ -37,26 +37,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			return array( 'results' => array() );
 		}
 
-		$items = array();
-		if ( $this->index_runtime_available() ) {
-			$result = $this->search_items(
-				array(
-					'query'    => $query,
-					'per_page' => 10,
-					'context'  => 'compact',
-				)
-			);
-			$items  = (array) ( $result['items'] ?? array() );
-		}
-
-		if ( array() === $items ) {
-			$items = $this->degraded_live_items(
-				array(
-					'query'    => $query,
-					'per_page' => 10,
-				)
-			);
-		}
+		$items = $this->first_readable_items( array( 'query' => $query ) );
 
 		return array(
 			'results' => array_values(
@@ -65,6 +46,39 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 				)
 			),
 		);
+	}
+
+	/**
+	 * Collect a single bounded batch for canonical search and workflow loops.
+	 * These consumers cannot request the next page themselves.
+	 *
+	 * @param array<string, mixed> $args Search filters.
+	 * @return list<array<string, mixed>>
+	 */
+	public function first_readable_items( array $args ): array {
+		$args['per_page'] = max( 1, min( 50, absint( $args['per_page'] ?? 10 ) ) );
+		if ( ! $this->index_runtime_available() ) {
+			return $this->degraded_live_items( $args );
+		}
+
+		$args['include_total']         = false;
+		$args['include_index_summary'] = false;
+		$repo                          = $this->repo();
+		$items                         = array();
+		for ( $page = 1; $page <= 5; ++$page ) {
+			$args['page'] = $page;
+			$result       = $repo->search_items( $args );
+			if ( 1 === $page && empty( $result['items'] ) ) {
+				return $this->degraded_live_items( $args );
+			}
+
+			$items = array_merge( $items, $this->filter_readable_items( $result['items'] ) );
+			if ( count( $items ) >= $args['per_page'] || ! $result['has_more'] ) {
+				break;
+			}
+		}
+
+		return array_slice( $items, 0, $args['per_page'] );
 	}
 
 	/**
@@ -110,27 +124,16 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function search_items( array $args ): array {
-		$result          = $this->repo()->search_items( $args );
-		$result['items'] = $this->filled_readable_items( $args, $result );
-
-		$should_degrade = '' !== trim( (string) ( $args['query'] ?? '' ) ) || absint( $args['max_word_count'] ?? 0 ) > 0;
-		if ( array() === $result['items'] && $should_degrade ) {
-			$live = $this->degraded_live_items( $args );
-			if ( array() !== $live ) {
-				$result['items']           = $live;
-				$result['degraded']        = true;
-				$result['degraded_reason'] = $this->repo()->summary_is_empty() ? 'index_empty' : 'index_no_match';
-			}
-		}
-
-		$result          = $this->filtered_result_metadata( $result, $result['items'] );
+		$result          = $this->readable_search_page( $args, false );
 		$result['usage'] = array(
 			'preferred_next_step' => 'Use content_search_chunks when a result needs section-level context or block markup.',
 			'freshness'           => 'Rows marked stale should be refreshed with content_index_refresh_batch before large edits.',
 		);
 		if ( true === ( $result['degraded'] ?? false ) ) {
-			$result['usage']['degraded'] = 'Results came from a live WordPress query, not the intelligence index. Call content_index_refresh_batch with mode=queued, then retry for indexed results with summaries and section data.';
-			$result['next_actions']      = array( 'Call content_index_refresh_batch with mode=queued to build the index, then retry content_search_items.' );
+			unset( $result['has_more'] );
+			$result['total_is_estimated'] = true;
+			$result['usage']['degraded']  = 'This is a limited live WordPress sample, not a complete indexed page. Call content_index_refresh_batch with mode=queued, then retry for indexed results and pagination.';
+			$result['next_actions']       = array( 'Call content_index_refresh_batch with mode=queued to build the index, then retry content_search_items.' );
 		}
 
 		return $result;
@@ -147,7 +150,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return list<array<string, mixed>>
 	 */
 	private function degraded_live_items( array $args ): array {
-		if ( ! function_exists( 'get_posts' ) ) {
+		if ( ! function_exists( 'get_posts' ) || array_key_exists( 'stale', $args ) ) {
 			return array();
 		}
 
@@ -216,9 +219,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function search_chunks( array $args ): array {
-		$result          = $this->repo()->search_chunks( $args );
-		$result['items'] = $this->filled_readable_chunks( $args, $result );
-		$result          = $this->filtered_result_metadata( $result, $result['items'] );
+		$result          = $this->readable_search_page( $args, true );
 		$result['usage'] = array(
 			'compact' => 'Compact responses include section text snippets for fast planning.',
 			'full'    => 'Use context=full only when exact serialized block markup is needed for a long-form section update.',
@@ -1646,22 +1647,9 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			return $this->error_response( 'index_unavailable', 'Indexed section fetches require the Aculect content intelligence index.' );
 		}
 
-		$result = $this->search_chunks(
-			array(
-				'post_id'  => $post_id,
-				'context'  => 'full',
-				'per_page' => 50,
-			)
-		);
-
-		foreach ( (array) ( $result['items'] ?? array() ) as $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
-			if ( (string) ( $item['chunk_id'] ?? '' ) === $chunk_id || (string) ( $item['id'] ?? '' ) === $chunk_id ) {
-				return $this->canonical_chunk_document( $item );
-			}
+		$chunk = $this->repo()->content_chunk( $post_id, $chunk_id );
+		if ( array() !== $chunk ) {
+			return $this->canonical_chunk_document( $chunk );
 		}
 
 		return $this->error_response( 'not_found', 'No readable indexed section exists for that ID.' );
@@ -2194,126 +2182,71 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Fill one search page with readable item results by bounded overfetching.
+	 * Keep numbered windows disjoint. A repository lookahead row is not
+	 * evidence of another readable result until its parent passes access.
 	 *
-	 * @param array<string, mixed> $args   Original search args.
-	 * @param array<string, mixed> $result Initial repository result.
-	 * @return list<array<string, mixed>>
+	 * @param array<string, mixed> $args   Search filters and paging.
+	 * @param bool                 $chunks Search sections rather than posts.
+	 * @return array<string, mixed>
 	 */
-	private function filled_readable_items( array $args, array $result ): array {
-		return $this->fill_readable_results(
-			$args,
-			$result,
-			fn ( array $items ): array => $this->filter_readable_items( $items ),
-			fn ( array $query_args ): array => $this->repo()->search_items( $query_args ),
-			'id'
-		);
-	}
-
-	/**
-	 * Fill one search page with readable chunk results by bounded overfetching.
-	 *
-	 * @param array<string, mixed> $args   Original search args.
-	 * @param array<string, mixed> $result Initial repository result.
-	 * @return list<array<string, mixed>>
-	 */
-	private function filled_readable_chunks( array $args, array $result ): array {
-		return $this->fill_readable_results(
-			$args,
-			$result,
-			fn ( array $items ): array => $this->filter_readable_chunks( $items ),
-			fn ( array $query_args ): array => $this->repo()->search_chunks( $query_args ),
-			'chunk_id'
-		);
-	}
-
-	/**
-	 * Bounded overfetch helper for capability-filtered index search.
-	 *
-	 * @param array<string, mixed> $args     Original search args.
-	 * @param array<string, mixed> $result   Initial repository result.
-	 * @param callable             $filter   Capability filter.
-	 * @param callable             $search   Repository search callback.
-	 * @param string               $id_field Stable item ID field.
-	 * @return list<array<string, mixed>>
-	 */
-	private function fill_readable_results( array $args, array $result, callable $filter, callable $search, string $id_field ): array {
-		$per_page = max( 1, min( 50, absint( $args['per_page'] ?? 10 ) ) );
-		$items    = $filter( (array) ( $result['items'] ?? array() ) );
-		if ( $this->can_view_global_index_summary() || count( $items ) >= $per_page ) {
-			return array_slice( $items, 0, $per_page );
+	private function readable_search_page( array $args, bool $chunks ): array {
+		$args['include_total']         = false;
+		$args['include_index_summary'] = false;
+		$repo                          = $this->repo();
+		$result                        = $chunks ? $repo->search_chunks( $args, true ) : $repo->search_items( $args, true );
+		$rows                          = $result['items'];
+		$extra                         = $result['has_more'] ? array_pop( $rows ) : null;
+		$result['items']               = $chunks ? $this->filter_readable_chunks( $rows ) : $this->filter_readable_items( $rows );
+		$result['has_more']            = $this->has_readable_continuation( $args, $chunks, $extra );
+		if ( null === $result['has_more'] ) {
+			unset( $result['has_more'] );
 		}
 
-		$page     = max( 1, absint( $args['page'] ?? 1 ) );
-		$seen     = $this->result_identity_map( $items, $id_field );
-		$attempts = 0;
-		$count    = count( $items );
-		while ( $count < $per_page && $attempts < 4 ) {
-			++$attempts;
-			++$page;
-			$query_args             = $args;
-			$query_args['page']     = $page;
-			$query_args['per_page'] = $per_page;
-			$next                   = $search( $query_args );
-			$raw                    = (array) ( $next['items'] ?? array() );
-			if ( array() === $raw ) {
-				break;
+		// Only a genuine first-window miss can use a non-indexed result.
+		if ( ! $chunks && array() === $rows && 1 === $result['page']
+			&& ( '' !== trim( (string) ( $args['query'] ?? '' ) ) || absint( $args['max_word_count'] ?? 0 ) > 0 ) ) {
+			$live = $this->degraded_live_items( $args );
+			if ( array() !== $live ) {
+				$result['items']           = $live;
+				$result['degraded']        = true;
+				$result['degraded_reason'] = $repo->summary_is_empty() ? 'index_empty' : 'index_no_match';
 			}
+		}
 
-			foreach ( $filter( $raw ) as $item ) {
-				$identity = $this->result_identity( $item, $id_field );
-				if ( '' === $identity || isset( $seen[ $identity ] ) ) {
-					continue;
-				}
+		return $this->filtered_result_metadata( $result, $result['items'] );
+	}
 
-				$seen[ $identity ] = true;
-				$items[]           = $item;
-				++$count;
-				if ( $count >= $per_page ) {
-					break 2;
-				}
+	/**
+	 * Only signal a confirmed readable match. Never distinguish a hidden
+	 * tail from an exhausted result set, even when the scan budget runs out.
+	 *
+	 * @param array<string, mixed>      $args   Search filters and paging.
+	 * @param bool                      $chunks Search sections rather than posts.
+	 * @param array<string, mixed>|null $extra  First candidate beyond the page.
+	 */
+	private function has_readable_continuation( array $args, bool $chunks, ?array $extra ): ?bool {
+		if ( null === $extra ) {
+			return $this->can_view_global_index_summary() ? false : null;
+		}
+		if ( $this->can_read_post( (int) $extra[ $chunks ? 'post_id' : 'id' ] ) ) {
+			return true;
+		}
+
+		$repo         = $this->repo();
+		$args['page'] = max( 1, absint( $args['page'] ?? 1 ) );
+		for ( $attempt = 0; $attempt < 4; ++$attempt ) {
+			++$args['page'];
+			$next  = $chunks ? $repo->search_chunks( $args ) : $repo->search_items( $args );
+			$items = $chunks ? $this->filter_readable_chunks( $next['items'] ) : $this->filter_readable_items( $next['items'] );
+			if ( array() !== $items ) {
+				return true;
 			}
-
-			if ( count( $raw ) < $per_page ) {
+			if ( ! $next['has_more'] ) {
 				break;
 			}
 		}
 
-		return array_slice( $items, 0, $per_page );
-	}
-
-	/**
-	 * Build a set of stable result identities.
-	 *
-	 * @param list<array<string,mixed>> $items    Items.
-	 * @param string                    $id_field ID field.
-	 * @return array<string, bool>
-	 */
-	private function result_identity_map( array $items, string $id_field ): array {
-		$seen = array();
-		foreach ( $items as $item ) {
-			$identity = $this->result_identity( $item, $id_field );
-			if ( '' !== $identity ) {
-				$seen[ $identity ] = true;
-			}
-		}
-
-		return $seen;
-	}
-
-	/**
-	 * Return a stable identity for one result row.
-	 *
-	 * @param array<string, mixed> $item     Result item.
-	 * @param string               $id_field Preferred ID field.
-	 */
-	private function result_identity( array $item, string $id_field ): string {
-		if ( isset( $item[ $id_field ] ) && is_scalar( $item[ $id_field ] ) ) {
-			return (string) $item[ $id_field ];
-		}
-
-		$post_id = (int) ( $item['post_id'] ?? $item['id'] ?? 0 );
-		return $post_id > 0 ? (string) $post_id : '';
+		return null;
 	}
 
 	/**
@@ -2330,7 +2263,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 		$result['total']              = count( $items );
 		$result['visible_total']      = count( $items );
 		$result['filtered_by_access'] = ! $this->can_view_global_index_summary();
-		$result['total_is_estimated'] = ! $this->can_view_global_index_summary();
+		$result['total_is_estimated'] = $result['filtered_by_access'];
 		$result['index']              = $this->index_summary_for_items( $items );
 
 		return $result;

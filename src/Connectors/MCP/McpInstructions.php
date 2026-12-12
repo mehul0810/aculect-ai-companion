@@ -29,7 +29,7 @@ final class McpInstructions {
 				'For ambiguous or multi-step work, call workflow_route_request first; when the workflow spans multiple tools, call workflow_session_start and pass workflow_session_id through workflow calls.',
 				'Clients that support MCP resources can call resources/list and resources/read for compact Aculect context such as capability directory, site summary, content model, workflow guides, brand profile, and approved memory.',
 				'When the user asks what is possible, what can be managed, or which abilities/workflows are available, call intelligence_capabilities_get_directory first.',
-				'When the task needs a repeatable multi-tool procedure, call workflow_guides_list and then workflow_guides_get for the chosen guide.',
+				'Reuse complete workflow_guide steps from the current route. For missing or outdated procedures, use workflow_guides_list to choose a guide if needed, then workflow_guides_get.',
 				'Before planning site, content, brand, or developer work, call the relevant context tool: intelligence_site_get_context, intelligence_content_get_context, intelligence_developer_get_context, or intelligence_brand_get_context.',
 				'Use the returned operations manifest to choose only available operational tools; unavailable operations explain global ability, role policy, or OAuth scope blockers.',
 				'Before planning WordPress core management, route/schema-dependent content work, or Site Editor compatibility, call core_schema_discover for bounded REST route, post type, taxonomy, status, revision, autosave, and capability discovery.',

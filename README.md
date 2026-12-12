@@ -172,7 +172,13 @@ Safe baseline read/discovery modules can be classified as `core_default` in `Abi
 
 Internal-link intelligence is intentionally assistant-first. Use `content_internal_link_policy`, `content_audit_internal_links`, `content_find_internal_links`, and the reviewed suggestion flow to inspect policy, audit existing link health, find candidates, and only then dry-run or apply a reviewed update with the normal confirmation safeguards. This capability is not exposed as a dedicated admin tab.
 
-Clients that support MCP resources can use `resources/list` and `resources/read` on the MCP endpoint for compact capability, site, Site Editor, admin menu, content, brand, workflow guide, and approved memory context.
+Clients that support MCP resources can use `resources/list` and `resources/read` on the MCP endpoint for compact capability, site, Site Editor, admin menu, content, brand, workflow guide, and approved memory context. Parse JSON resources as JSON, independent of whitespace. When a route includes a complete, current `workflow_guide`, reuse its steps. The `next_tool` starts the recommended sequence; do not call it twice.
+
+### Indexed retrieval
+
+`content_search_items` and `content_search_chunks` use fixed, numbered windows. Read permissions can leave a page short or empty. `total` and `visible_total` count the readable results on that page, not the whole site. Continue with the same filters and page size when `has_more` is true. False indicates a confirmed end for a caller with global index access. If the field is absent, continuation is unknown: the bounded check found no readable match in up to four following windows. Narrow the search or request another page if coverage matters. An omitted hint does not imply that hidden records exist.
+
+An item search with no indexed match can return a limited live sample on page one. A sample has `degraded: true`, no continuation hint, and no claim to complete coverage. Refresh the index before paginating. An explicit `stale` filter requires indexed items. Section search reports freshness but does not accept that filter. Fetch a specific section using `wp-chunk:<post_id>:<chunk_id>`, not a section key alone.
 
 Base `aculect://` resource reads require `content:read` and honor current site-wide and per-user access pauses. Resource outcomes and persisted role-policy changes produce bounded activity events without content or policy payloads. Raw post, excerpt, search, and chunk projections require native read access; password-protected bodies additionally require native edit authority because MCP does not accept post passwords. Creating private content or changing its status to private requires the post type's publishing capability.
 

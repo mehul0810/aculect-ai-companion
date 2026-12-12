@@ -57,6 +57,16 @@ final class McpResourceRegistryTest extends TestCase {
 		self::assertArrayHasKey( 'intelligence', $decoded );
 	}
 
+	public function test_context_resources_are_compact_without_losing_the_operations_manifest(): void {
+		$registry = new McpResourceRegistry();
+		foreach ( array( 'aculect://site/summary', 'aculect://content/model' ) as $uri ) {
+			$result = $registry->read_resource( array( 'uri' => $uri ) );
+			$text   = $result['contents'][0]['text'];
+			self::assertSame( 0, substr_count( $text, "\n" ) );
+			self::assertArrayHasKey( 'operations', json_decode( $text, true, 512, JSON_THROW_ON_ERROR ) );
+		}
+	}
+
 	public function test_unknown_resource_returns_error_payload(): void {
 		$result = ( new McpResourceRegistry() )->read_resource( array( 'uri' => 'aculect://unknown' ) );
 

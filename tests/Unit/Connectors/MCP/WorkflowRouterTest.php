@@ -51,6 +51,21 @@ final class WorkflowRouterTest extends TestCase {
 		self::assertSame( 'visual_layout', $result['workflow_session_plan']['start_arguments']['content_mode'] );
 	}
 
+	public function test_complete_embedded_guides_do_not_require_a_second_request(): void {
+		foreach ( array( 'content_create', 'content_update', 'site_audit', 'site_editor', 'admin_menu', 'seo_update' ) as $intent ) {
+			$route = ( new WorkflowRouter() )->route(
+				array(
+					'request' => 'Synthetic workflow',
+					'intent'  => $intent,
+				)
+			);
+			self::assertSame( $route['workflow_guide_id'], $route['workflow_guide']['id'] );
+			self::assertNotEmpty( $route['workflow_guide']['steps'] );
+			self::assertSame( $route['next_tool'], $route['recommended_sequence'][0] );
+			self::assertNotContains( 'workflow_guides_get', $route['recommended_sequence'] );
+		}
+	}
+
 	public function test_routes_capability_discovery_to_directory(): void {
 		$result = ( new WorkflowRouter() )->route(
 			array(
@@ -103,6 +118,7 @@ final class WorkflowRouterTest extends TestCase {
 		self::assertSame( 'ready', $result['status'] );
 		self::assertSame( 'internal_links', $result['intent'] );
 		self::assertSame( 'content_internal_link_policy', $result['next_tool'] );
+		self::assertSame( $result['next_tool'], $result['recommended_sequence'][0] );
 		self::assertContains( 'content_audit_internal_links', $result['recommended_sequence'] );
 		self::assertContains( 'content_find_internal_links', $result['recommended_sequence'] );
 		self::assertContains( 'content_internal_link_suggestion_review', $result['recommended_sequence'] );

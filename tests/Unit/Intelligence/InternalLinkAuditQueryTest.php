@@ -104,7 +104,15 @@ final class InternalLinkAuditQueryTest extends TestCase {
 			'post_type' => 'post',
 			'status'    => 'publish',
 		);
-		$subset   = $repo->internal_link_audit_counts( $filtered );
+		// Both referring posts are outside the filter. Their links must still count.
+		$pages = $repo->internal_link_audit(
+			$args + array(
+				'post_type' => 'page',
+				'state'     => 'all',
+			)
+		);
+		self::assertSame( 2, $pages['items'][0]['inbound_internal_links'] );
+		$subset = $repo->internal_link_audit_counts( $filtered );
 		self::assertSame( 2, $subset['all'] );
 		foreach ( $subset as $state => $total ) {
 			$page = $repo->internal_link_audit( $filtered + array( 'state' => $state ) );

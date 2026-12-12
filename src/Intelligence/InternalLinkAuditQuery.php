@@ -107,20 +107,15 @@ final class InternalLinkAuditQuery {
 	 * @return array{string,list<string>}
 	 */
 	private function source( bool $details ): array {
+		$index  = Installer::content_index_table();
 		$links  = Installer::link_graph_table();
-		$values = array( Installer::content_index_table(), $links, $links );
 		$fields = 'idx.object_id, idx.word_count, idx.stale';
 		if ( $details ) {
 			$fields .= ', idx.post_type, idx.post_status, idx.title, idx.slug, idx.permalink, idx.excerpt, idx.summary, idx.content_hash, idx.indexed_at, idx.modified_gmt, idx.metadata';
 		}
 
-		$sql   = "SELECT {$fields},
-			COALESCE(inbound.link_count, 0) AS inbound_internal_links,
-			COALESCE(outbound.link_count, 0) AS outbound_internal_links
-			FROM %i idx
-			LEFT JOIN (SELECT target_id, COUNT(DISTINCT source_id) AS link_count FROM %i GROUP BY target_id) inbound ON inbound.target_id = idx.object_id
-			LEFT JOIN (SELECT source_id, COUNT(*) AS link_count FROM %i WHERE target_id > 0 GROUP BY source_id) outbound ON outbound.source_id = idx.object_id";
-		$where = array();
+		$where  = array();
+		$values = array();
 		if ( '' !== $this->post_type ) {
 			$where[]  = 'idx.post_type = %s';
 			$values[] = $this->post_type;
@@ -130,7 +125,21 @@ final class InternalLinkAuditQuery {
 			$values[] = $this->status;
 		}
 
-		return array( $sql . ( $where ? ' WHERE ' . implode( ' AND ', $where ) : '' ), $values );
+		// Filter the audited endpoint inside each aggregate, never the opposite end.
+		// For example, an inbound link from a post still counts in a pages-only audit.
+		$filter  = implode( ' AND ', $where );
+		$targets = $where ? " INNER JOIN %i idx ON idx.object_id = target_id AND {$filter}" : '';
+		$sources = $where ? " INNER JOIN %i idx ON idx.object_id = source_id AND {$filter}" : '';
+		$tables  = $where ? array_merge( array( $links, $index ), $values ) : array( $links );
+		$sql     = "SELECT {$fields},
+			COALESCE(inbound.link_count, 0) AS inbound_internal_links,
+			COALESCE(outbound.link_count, 0) AS outbound_internal_links
+			FROM %i idx
+			LEFT JOIN (SELECT target_id, COUNT(DISTINCT source_id) AS link_count FROM %i{$targets} GROUP BY target_id) inbound ON inbound.target_id = idx.object_id
+			LEFT JOIN (SELECT source_id, COUNT(*) AS link_count FROM %i{$sources} WHERE target_id > 0 GROUP BY source_id) outbound ON outbound.source_id = idx.object_id";
+		$sql    .= $where ? ' WHERE ' . $filter : '';
+
+		return array( $sql, array_merge( array( $index ), $tables, $tables, $values ) );
 	}
 
 	/**

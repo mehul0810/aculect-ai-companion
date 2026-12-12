@@ -219,12 +219,45 @@ final class ContentIndexRepository {
 	}
 
 	/**
+	 * Find a section within its parent, including legacy numeric row IDs.
+	 *
+	 * @param int    $post_id  Parent ID.
+	 * @param string $chunk_id Section key or numeric row ID.
+	 * @return array<string, mixed>
+	 */
+	public function content_chunk( int $post_id, string $chunk_id ): array {
+		global $wpdb;
+
+		$numeric = ctype_digit( $chunk_id );
+		if ( $post_id <= 0 || '' === $chunk_id || ( $numeric && (string) (int) $chunk_id !== $chunk_id ) ) {
+			return array();
+		}
+
+		$lookup = $numeric ? 'chunks.id = %d' : 'chunks.chunk_id = %s';
+		$row    = $wpdb->get_row(
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The final placeholder type depends on the ID format.
+			$wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Both lookup predicates are fixed literals.
+				"SELECT chunks.*, idx.title, idx.post_type, idx.post_status, idx.permalink, idx.stale FROM %i chunks INNER JOIN %i idx ON idx.object_id = chunks.object_id WHERE chunks.object_id = %d AND {$lookup} LIMIT 1",
+				Installer::content_chunks_table(),
+				Installer::content_index_table(),
+				$post_id,
+				$numeric ? (int) $chunk_id : $chunk_id
+			),
+			ARRAY_A
+		);
+
+		return is_array( $row ) ? $this->public_chunk_row( $row, 'full' ) : array();
+	}
+
+	/**
 	 * Search indexed content rows.
 	 *
 	 * @param array<string, mixed> $args Search arguments.
+	 * @param bool                 $keep_lookahead Retain the extra row for an access-aware caller.
 	 * @return array<string, mixed>
 	 */
-	public function search_items( array $args ): array {
+	public function search_items( array $args, bool $keep_lookahead = false ): array {
 		global $wpdb;
 
 		$page     = max( 1, absint( $args['page'] ?? 1 ) );
@@ -239,7 +272,7 @@ final class ContentIndexRepository {
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic filters add a variable number of placeholder values via argument unpacking.
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WHERE clause is built from fixed fragments and placeholder values in content_where_clause().
-				"SELECT * FROM %i {$where['sql']} ORDER BY stale ASC, modified_gmt DESC, object_id DESC LIMIT %d OFFSET %d",
+				"SELECT object_id, post_type, post_status, title, slug, permalink, excerpt, summary, word_count, content_hash, indexed_at, modified_gmt, stale, metadata FROM %i {$where['sql']} ORDER BY stale ASC, modified_gmt DESC, object_id DESC LIMIT %d OFFSET %d",
 				...array_merge( array( $table ), $where['values'], array( $limit, $offset ) )
 			),
 			ARRAY_A
@@ -247,7 +280,7 @@ final class ContentIndexRepository {
 
 		$rows     = is_array( $rows ) ? $rows : array();
 		$has_more = ! $count && count( $rows ) > $per_page;
-		$rows     = $has_more ? array_slice( $rows, 0, $per_page ) : $rows;
+		$rows     = $has_more && ! $keep_lookahead ? array_slice( $rows, 0, $per_page ) : $rows;
 
 		$result = array(
 			'items'    => array_map( array( $this, 'public_content_row' ), $rows ),
@@ -279,9 +312,10 @@ final class ContentIndexRepository {
 	 * Search indexed content chunks.
 	 *
 	 * @param array<string, mixed> $args Search arguments.
+	 * @param bool                 $keep_lookahead Retain the extra row for an access-aware caller.
 	 * @return array<string, mixed>
 	 */
-	public function search_chunks( array $args ): array {
+	public function search_chunks( array $args, bool $keep_lookahead = false ): array {
 		global $wpdb;
 
 		$page      = max( 1, absint( $args['page'] ?? 1 ) );
@@ -305,7 +339,7 @@ final class ContentIndexRepository {
 
 		$rows     = is_array( $rows ) ? $rows : array();
 		$has_more = ! $count && count( $rows ) > $per_page;
-		$rows     = $has_more ? array_slice( $rows, 0, $per_page ) : $rows;
+		$rows     = $has_more && ! $keep_lookahead ? array_slice( $rows, 0, $per_page ) : $rows;
 		$context  = $this->context( $args );
 
 		$result = array(
@@ -462,9 +496,10 @@ final class ContentIndexRepository {
 	 * Return a bounded audit over indexed outbound internal links.
 	 *
 	 * @param array<string, mixed> $args Audit arguments.
+	 * @param bool                 $include_metadata Include totals and summary for standalone callers.
 	 * @return array<string, mixed>
 	 */
-	public function internal_link_target_audit( array $args ): array {
+	public function internal_link_target_audit( array $args, bool $include_metadata = true ): array {
 		global $wpdb;
 
 		$page      = max( 1, absint( $args['page'] ?? 1 ) );
@@ -487,14 +522,14 @@ final class ContentIndexRepository {
 			ARRAY_A
 		);
 
-		$total = (int) $wpdb->get_var(
+		$total = $include_metadata ? (int) $wpdb->get_var(
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic filters add a variable number of placeholder values via argument unpacking.
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WHERE clause is built from fixed fragments and placeholder values.
 				"SELECT COUNT(*) FROM %i links {$joins} {$where['sql']}",
 				...array_merge( array( $link_tbl, $index_tbl, $index_tbl ), $where['values'] )
 			)
-		);
+		) : 0;
 
 		return array(
 			'items'      => array_map(
@@ -510,7 +545,7 @@ final class ContentIndexRepository {
 				'post_type' => $this->key( $args['post_type'] ?? '', 60 ),
 				'status'    => $this->key( $args['status'] ?? '', 20 ),
 			),
-			'index'      => $this->summary(),
+			'index'      => $include_metadata ? $this->summary() : array(),
 			'audit_type' => 'internal_link_targets',
 		);
 	}
@@ -519,55 +554,25 @@ final class ContentIndexRepository {
 	 * Return a bounded internal-link audit over the content index and link graph.
 	 *
 	 * @param array<string, mixed> $args Audit arguments.
+	 * @param bool                 $include_metadata Include state total and index summary for standalone callers.
 	 * @return array<string, mixed>
 	 */
-	public function internal_link_audit( array $args ): array {
-		global $wpdb;
-
+	public function internal_link_audit( array $args, bool $include_metadata = true ): array {
 		$page       = max( 1, absint( $args['page'] ?? 1 ) );
 		$per_page   = $this->limit( $args['per_page'] ?? self::DEFAULT_LIMIT );
-		$offset     = ( $page - 1 ) * $per_page;
-		$thresholds = array(
-			'min_inbound_links'  => max( 1, min( 100, absint( $args['min_inbound_links'] ?? 2 ) ) ),
-			'thin_word_count'    => max( 1, min( 5000, absint( $args['thin_word_count'] ?? 300 ) ) ),
-			'max_outbound_links' => max( 1, min( 500, absint( $args['max_outbound_links'] ?? 25 ) ) ),
-		);
+		$thresholds = InternalLinkAuditQuery::thresholds( $args );
 		$state      = $this->audit_state( $args['state'] ?? 'needs_review' );
-		$where      = $this->audit_where_clause( $args );
-		$having     = $this->audit_having_clause( $state, $thresholds );
-		$index_tbl  = Installer::content_index_table();
-		$link_tbl   = Installer::link_graph_table();
-		$select     = 'idx.*, COUNT(DISTINCT inbound.source_id) AS inbound_internal_links, COUNT(DISTINCT outbound.id) AS outbound_internal_links';
-		$joins      = 'LEFT JOIN %i inbound ON inbound.target_id = idx.object_id LEFT JOIN %i outbound ON outbound.source_id = idx.object_id AND outbound.target_id IS NOT NULL AND outbound.target_id > 0';
-		$group      = 'GROUP BY idx.object_id, idx.object_type, idx.post_type, idx.post_status, idx.title, idx.slug, idx.permalink, idx.excerpt, idx.summary, idx.word_count, idx.content_hash, idx.indexed_at, idx.modified_gmt, idx.stale, idx.search_text, idx.metadata';
-
-		$rows = $wpdb->get_results(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic filters add a variable number of placeholder values via argument unpacking.
-			$wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WHERE and HAVING clauses are built from fixed fragments and placeholder values.
-				"SELECT {$select} FROM %i idx {$joins} {$where['sql']} {$group} {$having['sql']} ORDER BY idx.stale DESC, inbound_internal_links ASC, idx.word_count ASC, outbound_internal_links DESC, idx.modified_gmt DESC, idx.object_id DESC LIMIT %d OFFSET %d",
-				...array_merge( array( $index_tbl, $link_tbl, $link_tbl ), $where['values'], $having['values'], array( $per_page, $offset ) )
-			),
-			ARRAY_A
-		);
-
-		$total = (int) $wpdb->get_var(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Dynamic filters add a variable number of placeholder values via argument unpacking.
-			$wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- WHERE and HAVING clauses are built from fixed fragments and placeholder values.
-				"SELECT COUNT(*) FROM (SELECT idx.object_id, COUNT(DISTINCT inbound.source_id) AS inbound_internal_links, COUNT(DISTINCT outbound.id) AS outbound_internal_links, idx.word_count, idx.stale FROM %i idx {$joins} {$where['sql']} GROUP BY idx.object_id, idx.word_count, idx.stale {$having['sql']}) audit_rows",
-				...array_merge( array( $index_tbl, $link_tbl, $link_tbl ), $where['values'], $having['values'] )
-			)
-		);
-
-		$items = array_map(
+		$query      = $this->audit_query( $args );
+		$rows       = $query->rows( $state, $thresholds, $per_page, ( $page - 1 ) * $per_page );
+		$counts     = $include_metadata ? $query->counts( $thresholds ) : array();
+		$items      = array_map(
 			fn ( array $row ): array => $this->public_link_audit_row( $row, $thresholds ),
-			array_filter( is_array( $rows ) ? $rows : array(), 'is_array' )
+			$rows
 		);
 
 		return array(
 			'items'        => $items,
-			'total'        => $total,
+			'total'        => $counts[ $state ] ?? $counts['all'] ?? 0,
 			'page'         => $page,
 			'per_page'     => $per_page,
 			'context'      => 'compact',
@@ -577,12 +582,31 @@ final class ContentIndexRepository {
 				'status'    => $this->key( $args['status'] ?? '', 20 ),
 			),
 			'thresholds'   => $thresholds,
-			'index'        => $this->summary(),
+			'index'        => $include_metadata ? $this->summary() : array(),
 			'next_actions' => array(
 				'Refresh stale rows with content_index_refresh_batch before relying on audit results for large edits.',
 				'Use content_find_internal_links for candidate anchors after choosing a source item from the audit.',
 			),
 		);
+	}
+
+	/**
+	 * Return global counts scoped to the requested post type and status.
+	 *
+	 * @param array<string, mixed> $args Audit arguments.
+	 * @return array<string, int>
+	 */
+	public function internal_link_audit_counts( array $args ): array {
+		return $this->audit_query( $args )->counts( InternalLinkAuditQuery::thresholds( $args ) );
+	}
+
+	/**
+	 * Use identical sanitized filters for audit pages and the health summary.
+	 *
+	 * @param array<string, mixed> $args Audit arguments.
+	 */
+	private function audit_query( array $args ): InternalLinkAuditQuery {
+		return new InternalLinkAuditQuery( $this->key( $args['post_type'] ?? '', 60 ), $this->key( $args['status'] ?? '', 20 ) );
 	}
 
 	/**
@@ -1278,8 +1302,8 @@ final class ContentIndexRepository {
 
 		$query = $this->text( $args['query'] ?? '', 200 );
 		if ( '' !== $query ) {
-			$fulltext = $this->fulltext_query( $query );
-			if ( '' !== $fulltext && $this->use_fulltext_search() ) {
+			$fulltext = IndexSearchText::boolean_query( $query );
+			if ( '' !== $fulltext ) {
 				$clauses[] = 'MATCH(title, summary, search_text) AGAINST (%s IN BOOLEAN MODE)';
 				$values[]  = $fulltext;
 			} else {
@@ -1321,34 +1345,6 @@ final class ContentIndexRepository {
 	}
 
 	/**
-	 * Build internal-link audit WHERE filters.
-	 *
-	 * @param array<string, mixed> $args Audit args.
-	 * @return array{sql: string, values: list<mixed>}
-	 */
-	private function audit_where_clause( array $args ): array {
-		$clauses = array();
-		$values  = array();
-
-		$post_type = $this->key( $args['post_type'] ?? '', 60 );
-		if ( '' !== $post_type ) {
-			$clauses[] = 'idx.post_type = %s';
-			$values[]  = $post_type;
-		}
-
-		$status = $this->key( $args['status'] ?? '', 20 );
-		if ( '' !== $status ) {
-			$clauses[] = 'idx.post_status = %s';
-			$values[]  = $status;
-		}
-
-		return array(
-			'sql'    => array() === $clauses ? '' : 'WHERE ' . implode( ' AND ', $clauses ),
-			'values' => $values,
-		);
-	}
-
-	/**
 	 * Build outbound link target audit WHERE filters.
 	 *
 	 * @param array<string, mixed> $args Audit args.
@@ -1372,52 +1368,6 @@ final class ContentIndexRepository {
 
 		return array(
 			'sql'    => 'WHERE ' . implode( ' AND ', $clauses ),
-			'values' => $values,
-		);
-	}
-
-	/**
-	 * Build internal-link audit HAVING filters from a state.
-	 *
-	 * @param string             $state      Audit state.
-	 * @param array<string, int> $thresholds Audit thresholds.
-	 * @return array{sql: string, values: list<mixed>}
-	 */
-	private function audit_having_clause( string $state, array $thresholds ): array {
-		$values = array();
-
-		switch ( $state ) {
-			case 'orphan':
-				$sql = 'HAVING inbound_internal_links = 0';
-				break;
-			case 'underlinked':
-				$sql      = 'HAVING inbound_internal_links > 0 AND inbound_internal_links < %d';
-				$values[] = $thresholds['min_inbound_links'];
-				break;
-			case 'thin':
-				$sql      = 'HAVING idx.word_count <= %d';
-				$values[] = $thresholds['thin_word_count'];
-				break;
-			case 'stale':
-				$sql = 'HAVING idx.stale = 1';
-				break;
-			case 'link_heavy':
-				$sql      = 'HAVING outbound_internal_links > %d';
-				$values[] = $thresholds['max_outbound_links'];
-				break;
-			case 'needs_review':
-				$sql      = 'HAVING inbound_internal_links = 0 OR (inbound_internal_links > 0 AND inbound_internal_links < %d) OR idx.word_count <= %d OR idx.stale = 1 OR outbound_internal_links > %d';
-				$values[] = $thresholds['min_inbound_links'];
-				$values[] = $thresholds['thin_word_count'];
-				$values[] = $thresholds['max_outbound_links'];
-				break;
-			default:
-				$sql = '';
-				break;
-		}
-
-		return array(
-			'sql'    => $sql,
 			'values' => $values,
 		);
 	}
@@ -1476,8 +1426,8 @@ final class ContentIndexRepository {
 
 		$query = $this->text( $args['query'] ?? '', 200 );
 		if ( '' !== $query ) {
-			$fulltext = $this->fulltext_query( $query );
-			if ( '' !== $fulltext && $this->use_fulltext_search() ) {
+			$fulltext = IndexSearchText::boolean_query( $query );
+			if ( '' !== $fulltext ) {
 				$clauses[] = '(MATCH(chunks.heading, chunks.text) AGAINST (%s IN BOOLEAN MODE) OR idx.title LIKE %s)';
 				$values[]  = $fulltext;
 				$values[]  = '%' . $wpdb->esc_like( $query ) . '%';
@@ -1649,13 +1599,6 @@ final class ContentIndexRepository {
 	}
 
 	/**
-	 * Return whether indexed search should prefer MySQL full-text predicates.
-	 */
-	private function use_fulltext_search(): bool {
-		return (bool) apply_filters( 'aculect_ai_companion_content_index_use_fulltext', true );
-	}
-
-	/**
 	 * Return a normalized boolean argument.
 	 *
 	 * @param mixed $value   Raw argument value.
@@ -1681,33 +1624,6 @@ final class ContentIndexRepository {
 		}
 
 		return $default;
-	}
-
-	/**
-	 * Build a bounded boolean-mode full-text query from assistant search text.
-	 *
-	 * @param string $query Raw query.
-	 */
-	private function fulltext_query( string $query ): string {
-		$text   = strtolower( wp_strip_all_tags( $query ) );
-		$tokens = preg_split( '/\s+/', $text );
-		$tokens = false === $tokens ? array() : $tokens;
-		$terms  = array();
-
-		foreach ( $tokens as $token ) {
-			$token = preg_replace( '/[^\pL\pN_-]+/u', '', $token ) ?? '';
-			$token = trim( $token, '_-' );
-			if ( strlen( $token ) < 3 ) {
-				continue;
-			}
-
-			$terms[] = '+' . $token . '*';
-			if ( count( $terms ) >= 8 ) {
-				break;
-			}
-		}
-
-		return implode( ' ', array_values( array_unique( $terms ) ) );
 	}
 
 	/**

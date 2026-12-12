@@ -189,27 +189,7 @@ final class IntelligenceRegistry {
 				$this->object_schema( CapabilityCatalog::input_properties() ),
 				static fn ( array $args ): array => $context->capabilities( $args )
 			),
-			$this->build_module(
-				'intelligence.site.get_context',
-				'Get Site Context',
-				'Read stable site, theme, locale, and connector context for this WordPress site.',
-				$this->empty_schema(),
-				static fn (): array => $context->site()
-			),
-			$this->build_module(
-				'intelligence.content.get_context',
-				'Get Content Context',
-				'Read content types, taxonomies, block summaries, pattern summaries, and content-generation constraints.',
-				$this->empty_schema(),
-				static fn (): array => $context->content()
-			),
-			$this->build_module(
-				'intelligence.developer.get_context',
-				'Get Developer Context',
-				'Read safe WordPress runtime and implementation context without exposing secrets.',
-				$this->empty_schema(),
-				static fn (): array => $context->developer()
-			),
+			...$this->context_modules( $context ),
 			$this->build_module(
 				'intelligence.brand.get_context',
 				'Get Brand Guidance',
@@ -468,6 +448,47 @@ final class IntelligenceRegistry {
 		}
 
 		return $keyed;
+	}
+
+	/**
+	 * Register context tools that share the same optional operations format.
+	 *
+	 * @param IntelligenceContext $context Read-only context builder.
+	 * @return list<AbilityModuleInterface>
+	 */
+	private function context_modules( IntelligenceContext $context ): array {
+		$format          = array( 'context' => $this->context_schema( 'Use compact for exact read/write tool names and blockers, or full (default) for all operation metadata.' ) );
+		$schema          = $this->object_schema( $format );
+		$site            = $format;
+		$site['include'] = array(
+			'type'        => 'string',
+			'enum'        => array( 'content', 'developer', 'content_and_developer' ),
+			'description' => 'Include content or developer sections in the same read. Shared fields such as operations and learning_protocol appear once at the top level.',
+		);
+
+		return array(
+			$this->build_module(
+				'intelligence.site.get_context',
+				'Get Site Context',
+				'Read site, theme, locale and connector context. Optionally include content and developer context in one call.',
+				$this->object_schema( $site ),
+				static fn ( array $args ): array => $context->site( $args )
+			),
+			$this->build_module(
+				'intelligence.content.get_context',
+				'Get Content Context',
+				'Read content types, taxonomies, block summaries, pattern summaries, and content-generation constraints.',
+				$schema,
+				static fn ( array $args ): array => $context->content( $args )
+			),
+			$this->build_module(
+				'intelligence.developer.get_context',
+				'Get Developer Context',
+				'Read safe WordPress runtime and implementation context without exposing secrets.',
+				$schema,
+				static fn ( array $args ): array => $context->developer( $args )
+			),
+		);
 	}
 
 	/**

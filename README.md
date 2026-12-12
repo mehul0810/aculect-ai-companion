@@ -145,6 +145,8 @@ Admins can enable or disable optional abilities from `AI Companion > Abilities` 
 
 `AI Companion > Activity` shows MCP actions requested by connected AI assistants, including the assistant, connected WordPress user, action, target, status, and sanitized metadata. Large content payloads are not stored in activity metadata.
 
+Activity and diagnostic logging use the existing retention windows. A successful log write can start a cleanup batch of at most 500 expired rows. After a full batch or database failure, the next eligible write can retry after one minute. A completed sweep waits an hour. Cleanup is driven by log activity, so inactive sites can retain expired rows until logging resumes.
+
 ## Project Docs
 
 - [Contributing guidelines](CONTRIBUTING.md)
@@ -172,7 +174,21 @@ Safe baseline read/discovery modules can be classified as `core_default` in `Abi
 
 Internal-link intelligence is intentionally assistant-first. Use `content_internal_link_policy`, `content_audit_internal_links`, `content_find_internal_links`, and the reviewed suggestion flow to inspect policy, audit existing link health, find candidates, and only then dry-run or apply a reviewed update with the normal confirmation safeguards. This capability is not exposed as a dedicated admin tab.
 
-Clients that support MCP resources can use `resources/list` and `resources/read` on the MCP endpoint for compact capability, site, Site Editor, admin menu, content, brand, workflow guide, and approved memory context.
+Clients that support MCP resources can use `resources/list` and `resources/read` on the MCP endpoint for compact capability, site, Site Editor, admin menu, content, brand, workflow guide, and approved memory context. Parse JSON resources as JSON, independent of whitespace. When a route includes a complete, current `workflow_guide`, reuse its steps. The `next_tool` starts the recommended sequence; do not call it twice.
+
+For `intelligence_site_get_context`, `intelligence_content_get_context`, and `intelligence_developer_get_context`, omit `context` or use `"full"` for the original operations manifest. Pass `{"context":"compact"}` for a smaller response. The equivalent resource URIs are `aculect://site/summary?context=compact` and `aculect://content/model?context=compact`.
+
+When you need site context plus content or developer context, call `intelligence_site_get_context` once with `{"context":"compact","include":"content_and_developer"}`. Use `"include":"content"` or `"include":"developer"` for just one extra section. The usual site result gains the requested `content` or `developer` sections. Read shared fields (including operations, guidance, runtime and learning protocol) from the top level. Omitting `include` keeps the original response. This option does not run arbitrary tools or change permissions.
+
+Compact mode keeps the policy, description and non-operation context. Each operation group lists available tool names in `read` and `write` and maps unavailable names to reasons in `blocked`. Availability is specific to this request. A listed write still requires all normal checks and confirmation. Use full context when you need per-tool metadata such as required scopes.
+
+### Indexed retrieval
+
+`content_search_items` and `content_search_chunks` use fixed, numbered windows. Read permissions can leave a page short or empty. `total` and `visible_total` count the readable results on that page, not the whole site. Continue with the same filters and page size when `has_more` is true. False indicates a confirmed end for a caller with global index access. If the field is absent, continuation is unknown: the bounded check found no readable match in up to four following windows. Narrow the search or request another page if coverage matters. An omitted hint does not imply that hidden records exist.
+
+An item search with no indexed match can return a limited live sample on page one. A sample has `degraded: true`, no continuation hint, and no claim to complete coverage. Refresh the index before paginating. An explicit `stale` filter requires indexed items. Section search reports freshness but does not accept that filter. Fetch a specific section using `wp-chunk:<post_id>:<chunk_id>`, not a section key alone.
+
+WP-Cron processes deferred saves and stale index entries in slices of at most five posts. Each sweep checks up to 100 pending IDs without moving the worker cursor and admits at most six missing stale entries. Queued counts describe durable work, not all stale posts. Failed discovery or queue storage leaves a recovery event scheduled. A working cron runner is required.
 
 Base `aculect://` resource reads require `content:read` and honor current site-wide and per-user access pauses. Resource outcomes and persisted role-policy changes produce bounded activity events without content or policy payloads. Raw post, excerpt, search, and chunk projections require native read access; password-protected bodies additionally require native edit authority because MCP does not accept post passwords. Creating private content or changing its status to private requires the post type's publishing capability.
 

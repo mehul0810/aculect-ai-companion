@@ -279,11 +279,12 @@ final class ContentIndexRepositoryTest extends TestCase {
 		$first_query = $this->wpdb->prepared[0]['query'];
 		$first_args  = $this->wpdb->prepared[0]['args'];
 
-		self::assertStringContainsString( 'FROM %i idx LEFT JOIN %i inbound', $first_query );
-		self::assertStringContainsString( 'LEFT JOIN %i outbound', $first_query );
-		self::assertStringContainsString( 'idx.post_type = %s', $first_query );
-		self::assertStringContainsString( 'idx.post_status = %s', $first_query );
-		self::assertStringContainsString( 'HAVING inbound_internal_links > 0 AND inbound_internal_links < %d', $first_query );
+		self::assertStringContainsString( 'LEFT JOIN (SELECT target_id, COUNT(DISTINCT source_id) AS link_count FROM %i INNER JOIN %i idx ON idx.object_id = target_id', $first_query );
+		self::assertStringContainsString( 'LEFT JOIN (SELECT source_id, COUNT(*) AS link_count FROM %i INNER JOIN %i idx ON idx.object_id = source_id', $first_query );
+		self::assertStringContainsString( 'GROUP BY target_id) inbound', $first_query );
+		self::assertStringContainsString( 'WHERE target_id > 0 GROUP BY source_id) outbound', $first_query );
+		self::assertSame( 3, substr_count( $first_query, 'idx.post_type = %s AND idx.post_status = %s' ) );
+		self::assertStringContainsString( 'WHERE inbound_internal_links > 0 AND inbound_internal_links < %d', $first_query );
 		self::assertStringNotContainsString( 'idx.id', $first_query );
 		self::assertContains( 'page', $first_args );
 		self::assertContains( 'publish', $first_args );
@@ -305,7 +306,7 @@ final class ContentIndexRepositoryTest extends TestCase {
 			),
 			$result['thresholds']
 		);
-		self::assertStringContainsString( 'HAVING inbound_internal_links = 0 OR (inbound_internal_links > 0 AND inbound_internal_links < %d) OR idx.word_count <= %d OR idx.stale = 1 OR outbound_internal_links > %d', $first_query );
+		self::assertStringContainsString( 'WHERE (inbound_internal_links = 0) OR (inbound_internal_links > 0 AND inbound_internal_links < %d) OR (idx.word_count <= %d) OR (idx.stale = 1) OR (outbound_internal_links > %d)', $first_query );
 		self::assertContains( 2, $first_args );
 		self::assertContains( 300, $first_args );
 		self::assertContains( 25, $first_args );

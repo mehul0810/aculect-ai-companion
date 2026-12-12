@@ -65,3 +65,4 @@ delete_option( 'aculect_ai_companion_rewrite_version' );
 delete_option( 'aculect_ai_companion_chatgpt_connection_state' );
 delete_option( 'aculect_ai_companion_enabled_abilities' );
 delete_option( 'aculect_ai_companion_activity_last_pruned_at' );
+delete_option( 'aculect_ai_companion_activity_prune_attempt_at' );

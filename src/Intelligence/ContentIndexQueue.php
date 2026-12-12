@@ -229,6 +229,18 @@ final class ContentIndexQueue {
 	}
 
 	/**
+	 * Inspect a bounded prefix without advancing the claim cursor or taking leases.
+	 *
+	 * @param int $limit Maximum rows to inspect.
+	 * @return list<int>
+	 */
+	public function pending_window( int $limit ): array {
+		$this->migrate_legacy_option();
+
+		return $this->object_ids( $this->option_names_after( '', max( 1, min( self::MAX_CLAIM_LIMIT, $limit ) ) ) );
+	}
+
+	/**
 	 * Return the durable pending row count.
 	 */
 	public function pending_count(): int {
@@ -325,6 +337,17 @@ final class ContentIndexQueue {
 			update_option( self::CURSOR_OPTION, (string) end( $names ), false );
 		}
 
+		return $this->object_ids( $names );
+	}
+
+	/**
+	 * Extract queue IDs in the order returned by storage.
+	 *
+	 * @param array $names Pending option names.
+	 * @phpstan-param list<string> $names
+	 * @return list<int>
+	 */
+	private function object_ids( array $names ): array {
 		$ids = array_map(
 			static fn ( string $name ): int => absint( substr( $name, strlen( self::QUEUE_PREFIX ) ) ),
 			array_map( 'strval', $names )

@@ -243,23 +243,21 @@ final class WorkflowLoopStore {
 	private function thin_page_items( array $args ): array {
 		$limit          = min( self::MAX_ITEMS, max( 1, absint( $args['limit'] ?? 20 ) ) );
 		$max_word_count = min( 5000, max( 1, absint( $args['max_word_count'] ?? self::DEFAULT_WORD_THRESHOLD ) ) );
-		$result         = ( new IntelligenceIndexAbilities() )->search_items(
+		$result         = ( new IntelligenceIndexAbilities() )->first_readable_items(
 			array_filter(
 				array(
-					'query'                 => $this->text( $args['query'] ?? '', 200 ),
-					'post_type'             => $this->key( $args['post_type'] ?? 'page', 60 ),
-					'status'                => $this->key( $args['status'] ?? 'publish', 20 ),
-					'max_word_count'        => $max_word_count,
-					'per_page'              => $limit,
-					'context'               => 'compact',
-					'include_total'         => false,
-					'include_index_summary' => false,
+					'query'          => $this->text( $args['query'] ?? '', 200 ),
+					'post_type'      => $this->key( $args['post_type'] ?? 'page', 60 ),
+					'status'         => $this->key( $args['status'] ?? 'publish', 20 ),
+					'max_word_count' => $max_word_count,
+					'per_page'       => $limit,
+					'context'        => 'compact',
 				),
 				static fn ( mixed $value ): bool => '' !== $value
 			)
 		);
 
-		return $this->items_from_rows( (array) ( $result['items'] ?? array() ) );
+		return $this->items_from_rows( $result );
 	}
 
 	/**

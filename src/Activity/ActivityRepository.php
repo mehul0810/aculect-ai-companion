@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Aculect\AICompanion\Activity;
 
 use Aculect\AICompanion\Activity\Database\Installer;
+use Aculect\AICompanion\Database\RetentionBatch;
 use Aculect\AICompanion\Diagnostics\LogSanitizer;
 
 /**
@@ -138,23 +139,23 @@ final class ActivityRepository {
 	}
 
 	/**
-	 * Prune expired activity rows.
+	 * Prune one bounded batch of expired activity rows. Use prune_batch() to distinguish errors.
 	 *
 	 * @param int $retention_days Retention window.
 	 */
 	public function prune( int $retention_days ): int {
-		global $wpdb;
+		$result = $this->prune_batch( $retention_days );
+		return false === $result ? 0 : $result['deleted'];
+	}
 
-		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( max( 1, $retention_days ) * 86400 ) );
-		$result = $wpdb->query(
-			$wpdb->prepare(
-				'DELETE FROM %i WHERE created_at < %s',
-				Installer::table_name(),
-				$cutoff
-			)
-		);
-
-		return false === $result ? 0 : (int) $result;
+	/**
+	 * Prune one batch, preserving failure and completion information.
+	 *
+	 * @param int $retention_days Retention window.
+	 * @return array{deleted: int, complete: bool}|false
+	 */
+	public function prune_batch( int $retention_days ): array|false {
+		return RetentionBatch::prune( Installer::table_name(), $retention_days );
 	}
 
 	/**

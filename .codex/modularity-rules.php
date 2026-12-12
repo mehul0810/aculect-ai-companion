@@ -71,7 +71,7 @@ return array(
 		),
 		array(
 			'path'      => 'src/Connectors/MCP/IntelligenceIndexAbilities.php',
-			'max_lines' => 2445,
+			'max_lines' => 2282,
 			'owner'     => 'Intelligence',
 			'reason'    => 'Search, link and memory responsibilities are being separated.',
 			'issue'     => '#430',
@@ -79,7 +79,7 @@ return array(
 		),
 		array(
 			'path'      => 'src/Intelligence/ContentIndexRepository.php',
-			'max_lines' => 1859,
+			'max_lines' => 1775,
 			'owner'     => 'Intelligence',
 			'reason'    => 'Index persistence and projections need bounded collaborators.',
 			'issue'     => '#430',
@@ -146,7 +146,7 @@ return array(
 		'src/Connectors/OAuth/ClientRegistrationController.php' => array( 'register_client' => 157 ),
 		'src/Connectors/OAuth/TokenController.php' => array( 'token' => 150 ),
 		'src/Connectors/OAuth/AuthorizationController.php' => array( 'handle_decision' => 136 ),
-		'src/Connectors/MCP/IntelligenceRegistry.php' => array( 'build_modules' => 320 ),
+		'src/Connectors/MCP/IntelligenceRegistry.php' => array( 'build_modules' => 300 ),
 		'src/Connectors/MCP/IntelligenceIndexAbilities.php' => array( 'find_internal_links' => 132 ),
 		'src/Connectors/MCP/McpToolAvailability.php' => array( 'operations_manifest_for_user' => 233 ),
 		'src/Connectors/MCP/BlockKnowledgeAbilities.php' => array( 'analyze_block_structure' => 149 ),

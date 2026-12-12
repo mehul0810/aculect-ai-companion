@@ -387,6 +387,8 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		self::assertFalse( $result['policy']['mutation_policy']['content_mutation'] );
 		self::assertArrayHasKey( 'health_summary', $result );
 		self::assertSame( 'internal-link-health-v1', $result['health_summary']['methodology']['version'] );
+		self::assertSame( 1, $this->wpdb->graph_counts );
+		self::assertSame( 1, $result['total'] );
 		self::assertSame( 'site_index', $result['health_summary']['scope'] );
 		self::assertSame( 1, $result['health_summary']['counts']['orphan_content'] );
 		self::assertSame( 1, $result['health_summary']['counts']['stale_index_rows'] );
@@ -531,6 +533,7 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		$result = ( new IntelligenceIndexAbilities() )->audit_internal_links( array() );
 
 		self::assertTrue( $result['health_summary']['counts']['filtered_by_access'] );
+		self::assertSame( 0, $this->wpdb->graph_counts );
 		self::assertSame( 'visible_content', $result['health_summary']['scope'] );
 		self::assertSame( 1, $result['health_summary']['counts']['total_indexed_items'] );
 		self::assertSame( array( 11 ), array_column( $result['action_queue']['items'], 'post_id' ) );
@@ -944,6 +947,8 @@ final class IntelligenceIndexMemoryWpdb {
 	 */
 	public array $link_stats = array();
 
+	public int $graph_counts = 0;
+
 	/**
 	 * Existing anchor usage aggregate rows.
 	 *
@@ -976,10 +981,6 @@ final class IntelligenceIndexMemoryWpdb {
 	 * @param string $query Prepared query.
 	 */
 	public function get_var( string $query ): ?int {
-		if ( str_contains( $query, 'FROM (SELECT idx.object_id' ) ) {
-			return $this->audit_count_for_query( $query );
-		}
-
 		if ( str_contains( $query, 'SELECT COUNT(*) FROM %i links' ) ) {
 			return count(
 				array_filter(
@@ -1116,6 +1117,11 @@ final class IntelligenceIndexMemoryWpdb {
 			return array( 'Name' => (string) ( $this->last_args[0] ?? '' ), 'Engine' => 'InnoDB' );
 		}
 
+		if ( str_contains( $query, 'AS orphan_count' ) ) {
+			++$this->graph_counts;
+			return $this->audit_counts();
+		}
+
 		if ( str_contains( $query, 'COUNT(*) AS total' ) && str_contains( $query, 'latest_indexed_at' ) ) {
 			$rows   = $this->content_rows();
 			$latest = '';
@@ -1157,48 +1163,30 @@ final class IntelligenceIndexMemoryWpdb {
 	}
 
 	/**
-	 * Return an internal-link audit count that mirrors repository thresholds.
+	 * Collect totals independently of the SQL builder using the default thresholds.
 	 *
-	 * @param string $query Prepared query.
+	 * @return array<string, int>
 	 */
-	private function audit_count_for_query( string $query ): int {
-		return count(
-			array_filter(
-				$this->content_rows(),
-				function ( array $row ) use ( $query ): bool {
-					$inbound  = (int) ( $row['inbound_internal_links'] ?? 0 );
-					$outbound = (int) ( $row['outbound_internal_links'] ?? 0 );
-					$words    = (int) ( $row['word_count'] ?? 0 );
-					$stale    = ! empty( $row['stale'] );
+	private function audit_counts(): array {
+		$rows   = $this->content_rows();
+		$counts = array( 'total' => count( $rows ) );
+		foreach ( $rows as $row ) {
+			$inbound = (int) ( $row['inbound_internal_links'] ?? 0 );
+			$flags   = array(
+				'orphan'      => 0 === $inbound,
+				'underlinked' => 1 === $inbound,
+				'thin'        => (int) ( $row['word_count'] ?? 0 ) <= 300,
+				'stale'       => ! empty( $row['stale'] ),
+				'link_heavy'  => (int) ( $row['outbound_internal_links'] ?? 0 ) > 25,
+			);
+			$flags['needs_review'] = in_array( true, $flags, true );
+			foreach ( $flags as $state => $match ) {
+				$key            = $state . '_count';
+				$counts[ $key ] = ( $counts[ $key ] ?? 0 ) + (int) $match;
+			}
+		}
 
-					if ( str_contains( $query, 'HAVING inbound_internal_links = 0' ) && ! str_contains( $query, 'OR' ) ) {
-						return 0 === $inbound;
-					}
-
-					if ( str_contains( $query, 'HAVING inbound_internal_links > 0 AND inbound_internal_links < %d' ) ) {
-						return $inbound > 0 && $inbound < 2;
-					}
-
-					if ( str_contains( $query, 'HAVING idx.word_count <= %d' ) && ! str_contains( $query, 'OR' ) ) {
-						return $words <= 300;
-					}
-
-					if ( str_contains( $query, 'HAVING idx.stale = 1' ) ) {
-						return $stale;
-					}
-
-					if ( str_contains( $query, 'HAVING outbound_internal_links > %d' ) && ! str_contains( $query, 'OR' ) ) {
-						return $outbound > 25;
-					}
-
-					if ( str_contains( $query, 'HAVING inbound_internal_links = 0 OR' ) ) {
-						return 0 === $inbound || ( $inbound > 0 && $inbound < 2 ) || $words <= 300 || $stale || $outbound > 25;
-					}
-
-					return true;
-				}
-			)
-		);
+		return $counts;
 	}
 
 	/**

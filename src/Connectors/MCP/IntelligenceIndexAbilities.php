@@ -12,6 +12,7 @@ namespace Aculect\AICompanion\Connectors\MCP;
 use Aculect\AICompanion\Brand\BrandProfile;
 use Aculect\AICompanion\Intelligence\ContentIndexer;
 use Aculect\AICompanion\Intelligence\ContentIndexRepository;
+use Aculect\AICompanion\Intelligence\InternalLinkAuditQuery;
 use Aculect\AICompanion\Intelligence\InternalLinkPolicy;
 use Aculect\AICompanion\Intelligence\InternalLinkSuggestionRepository;
 use Aculect\AICompanion\Intelligence\InternalLinkTargetInspector;
@@ -435,7 +436,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			return $this->with_internal_link_health( $result, $args );
 		}
 
-		$result = $this->repo()->internal_link_audit( $args );
+		$result = $this->repo()->internal_link_audit( $args, false );
 		$policy = $this->internal_link_policy()->active();
 		$items  = array_values(
 			array_filter(
@@ -482,143 +483,18 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	private function with_internal_link_health( array $result, array $args ): array {
-		$thresholds = (array) ( $result['thresholds'] ?? $this->internal_link_thresholds( $args ) );
+		$thresholds = $result['thresholds'] ?? InternalLinkAuditQuery::thresholds( $args );
 		$queue      = $this->internal_link_action_queue( $args, $thresholds );
-		$counts     = $this->internal_link_health_counts( $args, $thresholds, $result, $queue );
-
-		$result['health_summary'] = array(
-			'score'       => $this->internal_link_health_score( $counts ),
-			'status'      => $this->internal_link_health_status( $counts ),
-			'counts'      => $counts,
-			'read_only'   => true,
-			'scope'       => $counts['filtered_by_access'] ? 'visible_content' : 'site_index',
-			'methodology' => array(
-				'version' => 'internal-link-health-v1',
-				'basis'   => 'Bounded local content index, link graph, internal-link policy, anchor warnings, and indexed target-state signals.',
-				'claim'   => 'Site-structure and discoverability guidance only; this is not an SEO ranking guarantee.',
-			),
-		);
-		$result['action_queue']   = $queue;
-		$result['next_actions']   = array_values(
-			array_unique(
-				array_merge(
-					(array) ( $result['next_actions'] ?? array() ),
-					array(
-						'Work through action_queue in priority order; every action is review-only and requires a separate content edit.',
-						'Refresh stale index rows before relying on link counts for large cleanup decisions.',
-					)
-				)
-			)
-		);
-
-		return $result;
-	}
-
-	/**
-	 * Build normalized internal-link audit thresholds.
-	 *
-	 * @param array<string, mixed> $args Audit args.
-	 * @return array{min_inbound_links:int,thin_word_count:int,max_outbound_links:int}
-	 */
-	private function internal_link_thresholds( array $args ): array {
-		return array(
-			'min_inbound_links'  => max( 1, min( 100, absint( $args['min_inbound_links'] ?? 2 ) ) ),
-			'thin_word_count'    => max( 1, min( 5000, absint( $args['thin_word_count'] ?? 300 ) ) ),
-			'max_outbound_links' => max( 1, min( 500, absint( $args['max_outbound_links'] ?? 25 ) ) ),
-		);
-	}
-
-	/**
-	 * Build compact health counts.
-	 *
-	 * @param array<string, mixed> $args       Audit args.
-	 * @param array<string, int>   $thresholds Audit thresholds.
-	 * @param array<string, mixed> $result     Current audit result.
-	 * @param array<string, mixed> $queue      Action queue result.
-	 * @return array<string, mixed>
-	 */
-	private function internal_link_health_counts( array $args, array $thresholds, array $result, array $queue ): array {
-		$index             = (array) ( $result['index'] ?? array() );
-		$filtered          = ! empty( $result['filtered_by_access'] );
-		$global_index      = ! $filtered && $this->can_view_global_index_summary();
-		$total_items       = $global_index ? (int) ( $index['total_items'] ?? 0 ) : (int) ( $index['visible_items'] ?? $result['visible_total'] ?? 0 );
-		$stale_index_items = $global_index ? (int) ( $index['stale_items'] ?? 0 ) : (int) ( $index['stale_visible_items'] ?? 0 );
-
-		$counts = array(
-			'total_indexed_items'       => max( 0, $total_items ),
-			'orphan_content'            => 0,
-			'underlinked_content'       => 0,
-			'thin_content'              => 0,
-			'stale_index_rows'          => max( 0, $stale_index_items ),
-			'link_heavy_content'        => 0,
-			'broken_internal_links'     => 0,
-			'stale_internal_links'      => 0,
-			'anchor_quality_warnings'   => 0,
-			'pending_suggestions'       => (int) ( $queue['total'] ?? count( (array) ( $queue['items'] ?? array() ) ) ),
-			'filtered_by_access'        => $filtered,
-			'total_is_estimated'        => ! empty( $result['total_is_estimated'] ),
-			'large_site_bounds_applied' => ! empty( $queue['has_more'] ),
-			'candidate_scan_limit'      => (int) ( $queue['bounds']['candidate_scan_limit'] ?? 0 ),
-			'action_queue_return_limit' => (int) ( $queue['bounds']['return_limit'] ?? 0 ),
-		);
-
-		if ( $global_index ) {
-			foreach ( array( 'orphan', 'underlinked', 'thin', 'link_heavy' ) as $state ) {
-				$state_result                        = $this->repo()->internal_link_audit(
-					array_merge(
-						$args,
-						$thresholds,
-						array(
-							'state'    => $state,
-							'page'     => 1,
-							'per_page' => 1,
-						)
-					)
-				);
-				$key                                 = 'orphan' === $state ? 'orphan_content' : $state . '_content';
-				$counts[ $key ]                      = (int) ( $state_result['total'] ?? 0 );
-				$counts['large_site_bounds_applied'] = $counts['large_site_bounds_applied'] || (int) ( $state_result['total'] ?? 0 ) > 1;
-			}
-		} else {
-			foreach ( (array) ( $result['items'] ?? array() ) as $item ) {
-				if ( ! is_array( $item ) ) {
-					continue;
-				}
-
-				$flags = (array) ( $item['flags'] ?? array() );
-				if ( in_array( 'orphan', $flags, true ) ) {
-					++$counts['orphan_content'];
-				}
-				if ( in_array( 'underlinked', $flags, true ) ) {
-					++$counts['underlinked_content'];
-				}
-				if ( in_array( 'thin', $flags, true ) ) {
-					++$counts['thin_content'];
-				}
-				if ( in_array( 'link_heavy', $flags, true ) ) {
-					++$counts['link_heavy_content'];
-				}
+		$totals     = null;
+		if ( empty( $result['filtered_by_access'] ) && $this->can_view_global_index_summary() ) {
+			$totals = $this->repo()->internal_link_audit_counts( $args );
+			// Target audits count links, not content rows.
+			if ( ! isset( $result['audit_type'] ) ) {
+				$result['total'] = $totals[ $result['filters']['state'] ];
 			}
 		}
 
-		foreach ( (array) ( $queue['items'] ?? array() ) as $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
-			$action = (string) ( $item['action'] ?? '' );
-			if ( 'fix_broken_link' === $action ) {
-				++$counts['broken_internal_links'];
-			}
-			if ( in_array( $action, array( 'refresh_stale_index', 'fix_stale_link_target' ), true ) ) {
-				++$counts['stale_internal_links'];
-			}
-			if ( 'review_anchor_quality' === $action ) {
-				++$counts['anchor_quality_warnings'];
-			}
-		}
-
-		return $counts;
+		return ( new InternalLinkHealth() )->append( $result, $queue, $totals );
 	}
 
 	/**
@@ -684,7 +560,8 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 					'per_page' => $scan_limit,
 				)
 			),
-			'broken'
+			'broken',
+			true
 		);
 		$actions = array();
 
@@ -747,7 +624,8 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 					'page'     => 1,
 					'per_page' => $scan_limit,
 				)
-			)
+			),
+			false
 		);
 		$policy  = $this->internal_link_policy()->active();
 		$actions = array();
@@ -831,60 +709,16 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Score internal-link health from local signals.
-	 *
-	 * @param array<string, mixed> $counts Health counts.
-	 */
-	private function internal_link_health_score( array $counts ): int {
-		$total  = max( 1, (int) ( $counts['total_indexed_items'] ?? 0 ) );
-		$score  = 100;
-		$score -= min( 30, (int) ceil( ( (int) $counts['orphan_content'] / $total ) * 30 ) );
-		$score -= min( 18, (int) ceil( ( (int) $counts['underlinked_content'] / $total ) * 18 ) );
-		$score -= min( 14, (int) ceil( ( (int) $counts['stale_index_rows'] / $total ) * 14 ) );
-		$score -= min( 10, (int) ceil( ( (int) $counts['link_heavy_content'] / $total ) * 10 ) );
-		$score -= min( 8, (int) ceil( ( (int) $counts['thin_content'] / $total ) * 8 ) );
-		$score -= min( 20, (int) ( $counts['broken_internal_links'] ?? 0 ) * 6 );
-		$score -= min( 12, (int) ( $counts['stale_internal_links'] ?? 0 ) * 4 );
-		$score -= min( 8, (int) ( $counts['anchor_quality_warnings'] ?? 0 ) * 2 );
-
-		if ( 0 === (int) ( $counts['total_indexed_items'] ?? 0 ) ) {
-			$score = 0;
-		}
-
-		return max( 0, min( 100, $score ) );
-	}
-
-	/**
-	 * Convert a numeric health score into a compact status.
-	 *
-	 * @param array<string, mixed> $counts Health counts.
-	 */
-	private function internal_link_health_status( array $counts ): string {
-		if ( 0 === (int) ( $counts['total_indexed_items'] ?? 0 ) ) {
-			return 'empty_index';
-		}
-
-		$score = $this->internal_link_health_score( $counts );
-		if ( $score >= 85 ) {
-			return 'healthy';
-		}
-		if ( $score >= 65 ) {
-			return 'needs_attention';
-		}
-
-		return 'needs_work';
-	}
-
-	/**
 	 * Audit indexed outbound internal links for broken or stale targets.
 	 *
 	 * @param array<string, mixed> $args  Audit args.
 	 * @param string               $state Requested target state.
+	 * @param bool                 $queue_only Read only items for the internal action queue.
 	 * @return array<string, mixed>
 	 */
-	private function audit_internal_link_targets( array $args, string $state ): array {
+	private function audit_internal_link_targets( array $args, string $state, bool $queue_only = false ): array {
 		$args['state'] = 'broken';
-		$result        = $this->repo()->internal_link_target_audit( $args );
+		$result        = $this->repo()->internal_link_target_audit( $args, ! $queue_only && $this->can_view_global_index_summary() );
 		$policy        = $this->internal_link_policy()->active();
 		$inspector     = new InternalLinkTargetInspector();
 		$items         = array();
@@ -918,6 +752,10 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			);
 		}
 
+		if ( $queue_only ) {
+			return array( 'items' => $items );
+		}
+
 		$result['items']         = $items;
 		$result['visible_total'] = count( $items );
 		$result['filters']       = array_merge( (array) ( $result['filters'] ?? array() ), array( 'state' => $state ) );
@@ -930,7 +768,9 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			$result['total_is_estimated'] = true;
 		}
 
-		$result['index']        = $this->index_summary_for_link_targets( $items );
+		if ( $result['filtered_by_access'] ) {
+			$result['index'] = $this->index_summary_for_link_targets( $items );
+		}
 		$result['summary']      = array(
 			'returned_items' => count( $items ),
 			'state'          => $state,

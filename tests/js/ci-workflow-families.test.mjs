@@ -4,6 +4,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { checks } from '../../bin/ci-changes.mjs';
 import { failedChecks, failedSelectedJobs } from '../../bin/ci-required.mjs';
+import { browserLock } from '../../bin/browser-dependencies.mjs';
+import { checkPlan } from '../../bin/check-project.mjs';
 
 const directory = new URL( '../../.github/workflows/', import.meta.url );
 const workflow = ( name ) => readFileSync( new URL( name, directory ), 'utf8' );
@@ -14,6 +16,62 @@ const results = ( expected ) =>
 			{ result: selected ? 'success' : 'skipped' },
 		] )
 	);
+
+test( 'hosted phases partition the complete CI plan and keep one canonical build', () => {
+	const plan = [ ...checkPlan( 'ci-php' ), ...checkPlan( 'ci-assets' ) ]
+		.map( JSON.stringify )
+		.sort();
+	assert.deepEqual( plan, checkPlan( 'ci' ).map( JSON.stringify ).sort() );
+	const ci = workflow( 'ci.yml' );
+	assert.equal(
+		ci.match( /run: node bin\/check-project\.mjs ci-assets/g ).length,
+		1
+	);
+	assert.equal(
+		ci.match( /run: node bin\/check-project\.mjs ci-php/g ).length,
+		1
+	);
+	assert.equal( ci.match( /run: bash bin\/ci-package\.sh/g ).length, 1 );
+	assert.match(
+		ci,
+		/needs: \[scope, secrets, php, quality, database, compatibility, security, package-proof\]/
+	);
+} );
+
+test( 'browser jobs install only exact Playwright lock entries and reject graph drift', () => {
+	const lock = JSON.parse( readFileSync( 'package-lock.json', 'utf8' ) );
+	const { packages } = browserLock( lock );
+	assert.equal( Object.keys( packages ).length, 4 );
+	for ( const name of [
+		'@playwright/test',
+		'playwright',
+		'playwright-core',
+	] ) {
+		const key = 'node_modules/' + name;
+		assert.deepEqual( packages[ key ], lock.packages[ key ] );
+	}
+	lock.packages[ 'node_modules/playwright' ].dependencies.other = '1';
+	assert.throws( () => browserLock( lock ), /changed Playwright lock graph/ );
+} );
+
+test( 'remote actions are immutable and the final core is shared by both proofs', () => {
+	for ( const file of readdirSync( directory ) ) {
+		for ( const [ , action ] of workflow( file ).matchAll(
+			/uses: ([^\s]+)/g
+		) ) {
+			if ( ! action.startsWith( './' ) ) {
+				assert.match( action, /@[a-f0-9]{40}$/ );
+			}
+		}
+	}
+	for ( const file of [ 'compatibility.yml', 'package-proof.yml' ] ) {
+		assert.match( workflow( file ), /bash bin\/wordpress-72\.sh/ );
+	}
+	assert.match(
+		workflow( 'package-proof.yml' ),
+		/aculect-abilities-proof\/contract.php isolated 7\.2/
+	);
+} );
 
 test( 'seven workflow owners retain independent validation and publishing', () => {
 	assert.deepEqual( readdirSync( directory ).sort(), [
@@ -100,7 +158,7 @@ test( 'malformed or incomplete family selections fail closed', () => {
 } );
 
 test( 'outer CI requires every selected family and permits only authorized skips', () => {
-	for ( let bits = 0; bits < 16; bits++ ) {
+	for ( let bits = 0; bits < 64; bits++ ) {
 		const flags = Object.fromEntries(
 			checks.map( ( name ) => [ name, 'false' ] )
 		);
@@ -109,19 +167,24 @@ test( 'outer CI requires every selected family and permits only authorized skips
 			'wordpress',
 			'security',
 			'codeql',
+			'claims',
+			'oauth',
 		].entries() ) {
 			flags[ name ] = String( Math.floor( bits / 2 ** index ) % 2 === 1 );
 		}
 		const expected = {
-			quality: true,
-			database: false,
+			scope: true,
+			secrets: true,
+			php: flags.quality === 'true',
+			quality: flags.quality === 'true',
+			database: flags.claims === 'true' || flags.oauth === 'true',
 			compatibility:
 				flags.quality === 'true' || flags.wordpress === 'true',
 			security: flags.security === 'true' || flags.codeql === 'true',
 			'package-proof': flags.quality === 'true',
 		};
 		const needs = results( expected );
-		needs.quality.outputs = flags;
+		needs.scope.outputs = flags;
 		assert.deepEqual( failedChecks( needs ), [] );
 		for ( const [ name, selected ] of Object.entries( expected ) ) {
 			if ( selected ) {

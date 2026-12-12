@@ -27,7 +27,10 @@ test( 'every canonical package requires OAuth proof in the aggregate', () => {
 	const flags = classifyChanges( [ 'src/Connectors/Helpers.php' ] );
 	const names = [ 'database', 'compatibility', 'security', 'package-proof' ];
 	const needs = {
-		quality: {
+		quality: { result: 'success' },
+		php: { result: 'success' },
+		secrets: { result: 'success' },
+		scope: {
 			result: 'success',
 			outputs: Object.fromEntries(
 				Object.entries( flags ).map( ( [ key, value ] ) => [

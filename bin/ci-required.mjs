@@ -27,18 +27,20 @@ export function failedSelectedJobs( needs, expected ) {
 }
 
 export function failedChecks( needs ) {
-	const quality = needs?.quality;
-	const flags = quality?.outputs || {};
+	const flags = needs?.scope?.outputs || {};
 	if (
 		checks.some(
 			( name ) => ! [ 'true', 'false' ].includes( flags[ name ] )
 		)
 	) {
-		return [ 'quality' ];
+		return [ 'scope' ];
 	}
 
 	const expected = {
-		quality: true,
+		scope: true,
+		secrets: true,
+		php: flags.quality === 'true',
+		quality: flags.quality === 'true',
 		database: [ 'claims', 'oauth' ].some(
 			( name ) => flags[ name ] === 'true'
 		),

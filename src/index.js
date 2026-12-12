@@ -3,14 +3,17 @@ import {
 	AdvancedSettingRow,
 } from './Admin/advanced/AdvancedLayout';
 import { McpAppsSetting } from './Admin/advanced/McpAppsSetting';
-import { ChangelogDashboard } from './Admin/changelog/ChangelogDashboard';
 import { ApprovalTabLink } from './Admin/approval/ApprovalTabLink';
 import { tabUrl } from './admin-tab-url.mjs';
-import { MemoryRecordCard } from './Admin/memory/MemoryRecordCard';
 import { ActionForm } from './Admin/shared/ActionForm';
 import { EmptyState } from './Admin/shared/EmptyState';
-import { AgentReadinessPanel } from './Admin/diagnostics/AgentReadinessPanel';
-import { SkillsDashboard } from './Admin/skills/SkillsDashboard';
+import {
+	SkillsDashboard,
+	ChangelogDashboard,
+	MemoryRecordCard,
+	AgentReadinessPanel,
+} from './Admin/shared/DeferredFeatures';
+import { useDataViewsModule } from './Admin/shared/useDataViewsModule';
 import {
 	OverviewCircuit,
 	OverviewFeatureCard,
@@ -67,6 +70,7 @@ import {
 } from './connect-wizard.mjs';
 import { tabOverflowState, tabScrollTarget } from './tab-navigation.mjs';
 import { AccessibleTabList } from './accessible-tabs.mjs';
+
 import { initialLearningSurface } from './learning-surface.mjs';
 import {
 	MemoryPagination,
@@ -723,42 +727,13 @@ function TabLoadingState( {
 	);
 }
 
-function useDataViewsModule() {
-	const [ dataViewsModule, setDataViewsModule ] = useState( null );
-
-	useEffect( () => {
-		let isMounted = true;
-
-		import( '@wordpress/dataviews/wp' )
-			.then( ( nextModule ) => {
-				if ( isMounted ) {
-					setDataViewsModule( nextModule );
-				}
-			} )
-			.catch( () => {
-				if ( isMounted ) {
-					setDataViewsModule( { loadError: true } );
-				}
-			} );
-
-		return () => {
-			isMounted = false;
-		};
-	}, [] );
-
-	return dataViewsModule;
-}
-
-function DataViewLoadingState( { label, failed = false } ) {
+function DataViewLoadingState( { label, failed = false, onRetry } ) {
 	if ( failed ) {
 		return (
 			<Notice status="error" isDismissible={ false }>
 				The table could not load.{ ' ' }
-				<Button
-					variant="link"
-					onClick={ () => window.location.reload() }
-				>
-					Reload this page
+				<Button variant="link" onClick={ onRetry }>
+					Try again
 				</Button>
 			</Notice>
 		);
@@ -3680,6 +3655,7 @@ function ConnectionsDataViews( {
 				<DataViewLoadingState
 					label="Loading connections table"
 					failed={ dataViewsModule?.loadError }
+					onRetry={ dataViewsModule?.retry }
 				/>
 			</div>
 		);
@@ -5849,6 +5825,7 @@ function AbilityDashboard( {
 							<DataViewLoadingState
 								label="Loading abilities table"
 								failed={ dataViewsModule?.loadError }
+								onRetry={ dataViewsModule?.retry }
 							/>
 						) }
 					</div>

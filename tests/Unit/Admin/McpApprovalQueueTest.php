@@ -133,6 +133,12 @@ final class McpApprovalQueueTest extends TestCase {
 		self::assertStringContainsString( 'Pending MCP approvals', $html );
 		self::assertStringNotContainsString( 'aculect-ai-companion-settings-app-root', $html );
 		self::assertStringNotContainsString( '>Overview</a>', $html );
+		if ( file_exists( ACULECT_AI_COMPANION_PLUGIN_DIR . 'build/style-index.css' ) ) {
+			self::assertSame(
+				array( array( 'aculect-ai-companion-settings-style', 'rtl', 'replace' ) ),
+				$GLOBALS['aculect_ai_companion_test_admin_assets']['style_data']
+			);
+		}
 		self::assertSame( array(), $GLOBALS['aculect_ai_companion_test_admin_assets']['scripts'] );
 		self::assertSame( array(), $GLOBALS['aculect_ai_companion_test_admin_assets']['localized'] );
 	}

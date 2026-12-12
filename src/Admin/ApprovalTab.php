@@ -45,9 +45,7 @@ final class ApprovalTab {
 
 	/** Load only styling, never settings scripts or localized settings data. */
 	private static function enqueue_style(): void {
-		if ( file_exists( ACULECT_AI_COMPANION_PLUGIN_DIR . 'build/style-index.css' ) ) {
-			wp_enqueue_style( 'aculect-ai-companion-settings-style', ACULECT_AI_COMPANION_PLUGIN_URL . 'build/style-index.css', array( 'wp-components' ), ACULECT_AI_COMPANION_VERSION );
-		}
+		SettingsStyles::enqueue( ACULECT_AI_COMPANION_VERSION );
 		wp_enqueue_style( 'aculect-ai-companion-approval-queue', ACULECT_AI_COMPANION_PLUGIN_URL . 'assets/css/approval-queue.css', array(), ACULECT_AI_COMPANION_VERSION );
 	}
 

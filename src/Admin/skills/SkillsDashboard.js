@@ -2,6 +2,7 @@ import { SkillEditor } from './SkillEditor';
 import { SkillImport } from './SkillImport';
 import { useCallback, useEffect, useState } from '@wordpress/element';
 import { Button, Modal, Notice, TextControl } from '@wordpress/components';
+import '../../styles/_skills.scss';
 
 const EMPTY_SKILL = {
 	id: 'custom-new-skill',

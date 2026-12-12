@@ -6,6 +6,7 @@ namespace Aculect\AICompanion\Activity;
 
 use Aculect\AICompanion\Connectors\MCP\ToolSafety;
 use Aculect\AICompanion\Connectors\OAuth\ConnectionAccessLevel;
+use Aculect\AICompanion\Database\RetentionSchedule;
 
 /**
  * Records connected AI actions with sanitized metadata only.
@@ -13,7 +14,7 @@ use Aculect\AICompanion\Connectors\OAuth\ConnectionAccessLevel;
 final class ActivityLogger {
 
 	private const OPTION_LAST_PRUNED_AT = 'aculect_ai_companion_activity_last_pruned_at';
-	private const PRUNE_INTERVAL        = 3600;
+	private const OPTION_PRUNE_ATTEMPT  = 'aculect_ai_companion_activity_prune_attempt_at';
 	private const DEFAULT_RETENTION     = 90;
 	private const TIMELINE_EVENTS       = array(
 		'initialize',
@@ -475,16 +476,17 @@ final class ActivityLogger {
 	}
 
 	/**
-	 * Prune activity rows at most hourly.
+	 * Run one due cleanup batch without treating an unfinished sweep as successful.
 	 */
 	private function maybe_prune(): void {
-		$last_pruned_at = absint( get_option( self::OPTION_LAST_PRUNED_AT, 0 ) );
-		if ( time() - $last_pruned_at < self::PRUNE_INTERVAL ) {
-			return;
-		}
-
-		$retention_days = absint( apply_filters( 'aculect_ai_companion_activity_retention_days', self::DEFAULT_RETENTION ) );
-		$this->repository->prune( max( 1, $retention_days ) );
-		update_option( self::OPTION_LAST_PRUNED_AT, time(), false );
+		RetentionSchedule::run(
+			self::OPTION_LAST_PRUNED_AT,
+			self::OPTION_PRUNE_ATTEMPT,
+			function (): bool {
+				$days   = absint( apply_filters( 'aculect_ai_companion_activity_retention_days', self::DEFAULT_RETENTION ) );
+				$result = $this->repository->prune_batch( max( 1, $days ) );
+				return false !== $result && $result['complete'];
+			}
+		);
 	}
 }

@@ -145,6 +145,8 @@ Admins can enable or disable optional abilities from `AI Companion > Abilities` 
 
 `AI Companion > Activity` shows MCP actions requested by connected AI assistants, including the assistant, connected WordPress user, action, target, status, and sanitized metadata. Large content payloads are not stored in activity metadata.
 
+Activity and diagnostic logging use the existing retention windows. A successful log write can start a cleanup batch of at most 500 expired rows. After a full batch or database failure, the next eligible write can retry after one minute. A completed sweep waits an hour. Cleanup is driven by log activity, so inactive sites can retain expired rows until logging resumes.
+
 ## Project Docs
 
 - [Contributing guidelines](CONTRIBUTING.md)

@@ -174,6 +174,10 @@ Internal-link intelligence is intentionally assistant-first. Use `content_intern
 
 Clients that support MCP resources can use `resources/list` and `resources/read` on the MCP endpoint for compact capability, site, Site Editor, admin menu, content, brand, workflow guide, and approved memory context. Parse JSON resources as JSON, independent of whitespace. When a route includes a complete, current `workflow_guide`, reuse its steps. The `next_tool` starts the recommended sequence; do not call it twice.
 
+For `intelligence_site_get_context`, `intelligence_content_get_context`, and `intelligence_developer_get_context`, omit `context` or use `"full"` for the original operations manifest. Pass `{"context":"compact"}` for a smaller response. The equivalent resource URIs are `aculect://site/summary?context=compact` and `aculect://content/model?context=compact`.
+
+Compact mode keeps the policy, description and non-operation context. Each operation group lists available tool names in `read` and `write` and maps unavailable names to reasons in `blocked`. Availability is specific to this request. A listed write still requires all normal checks and confirmation. Use full context when you need per-tool metadata such as required scopes.
+
 ### Indexed retrieval
 
 `content_search_items` and `content_search_chunks` use fixed, numbered windows. Read permissions can leave a page short or empty. `total` and `visible_total` count the readable results on that page, not the whole site. Continue with the same filters and page size when `has_more` is true. False indicates a confirmed end for a caller with global index access. If the field is absent, continuation is unknown: the bounded check found no readable match in up to four following windows. Narrow the search or request another page if coverage matters. An omitted hint does not imply that hidden records exist.

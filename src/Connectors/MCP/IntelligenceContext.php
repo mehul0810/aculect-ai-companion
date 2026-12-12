@@ -22,9 +22,10 @@ final class IntelligenceContext {
 	/**
 	 * Return high-level site context for connected assistants.
 	 *
+	 * @param array<string, mixed> $args Optional operations format.
 	 * @return array<string, mixed>
 	 */
-	public function site(): array {
+	public function site( array $args = array() ): array {
 		return array(
 			'type'              => 'site',
 			'label'             => 'Site Intelligence',
@@ -33,7 +34,7 @@ final class IntelligenceContext {
 			'wordpress'         => $this->wordpress_context(),
 			'theme'             => $this->active_theme(),
 			'connector'         => $this->connector_context(),
-			'operations'        => $this->operations_manifest(),
+			'operations'        => $this->operations_manifest( $args ),
 			'guidance'          => $this->shared_generation_guidance(),
 			'learning_protocol' => $this->learning_protocol(),
 		);
@@ -42,9 +43,10 @@ final class IntelligenceContext {
 	/**
 	 * Return content model context for connected assistants.
 	 *
+	 * @param array<string, mixed> $args Optional operations format.
 	 * @return array<string, mixed>
 	 */
-	public function content(): array {
+	public function content( array $args = array() ): array {
 		return array(
 			'type'              => 'content',
 			'label'             => 'Content Intelligence',
@@ -53,7 +55,7 @@ final class IntelligenceContext {
 			'taxonomies'        => $this->taxonomies(),
 			'block_summary'     => $this->block_collection_summary(),
 			'pattern_summary'   => $this->pattern_collection_summary(),
-			'operations'        => $this->operations_manifest(),
+			'operations'        => $this->operations_manifest( $args ),
 			'guidance'          => $this->shared_generation_guidance(),
 			'learning_protocol' => $this->learning_protocol(),
 		);
@@ -62,9 +64,10 @@ final class IntelligenceContext {
 	/**
 	 * Return developer-oriented site context without secrets.
 	 *
+	 * @param array<string, mixed> $args Optional operations format.
 	 * @return array<string, mixed>
 	 */
-	public function developer(): array {
+	public function developer( array $args = array() ): array {
 		return array(
 			'type'              => 'developer',
 			'label'             => 'Developer Intelligence',
@@ -84,7 +87,7 @@ final class IntelligenceContext {
 				'validation_tool'  => ( new AbilitiesRegistry() )->tool_name( 'intelligence.content.validate_blocks' ),
 			),
 			'connector'         => $this->connector_context(),
-			'operations'        => $this->operations_manifest(),
+			'operations'        => $this->operations_manifest( $args ),
 			'learning_protocol' => $this->learning_protocol(),
 		);
 	}
@@ -234,10 +237,13 @@ final class IntelligenceContext {
 	/**
 	 * Return exact MCP operation names for assistants that receive intelligence context first.
 	 *
+	 * @param array<string, mixed> $args Optional operations format.
 	 * @return array<string, mixed>
 	 */
-	private function operations_manifest(): array {
-		return ( new McpToolAvailability() )->operations_manifest_for_current_user();
+	private function operations_manifest( array $args = array() ): array {
+		$manifest = ( new McpToolAvailability() )->operations_manifest_for_current_user();
+
+		return 'compact' === ( $args['context'] ?? '' ) ? CompactOperations::project( $manifest ) : $manifest;
 	}
 
 	/**

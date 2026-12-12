@@ -124,11 +124,16 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if ! git diff --name-only "origin/${BASE_REF}"...HEAD | grep -qx 'phpstan-baseline.neon'; then
+          if git diff --quiet "origin/${BASE_REF}"...HEAD -- phpstan-baseline.neon; then
             exit 0
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then
+              exit "$status"
+            fi
           fi
 
-          if ! printf '%s\n' "$PR_BODY" | grep -Eq '^[[:space:]-]*PHPStan baseline justification:\s+\S+'; then
+          if ! grep -Eq '^[[:space:]-]*PHPStan baseline justification:\s+\S+' <<< "$PR_BODY"; then
             echo "::error::phpstan-baseline.neon changed. Add a non-empty 'PHPStan baseline justification:' line to the PR body before merging."
             exit 1
           fi

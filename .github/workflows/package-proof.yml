@@ -64,6 +64,7 @@ jobs:
         run: |
           # Waiting for fixture boot is not a retry of a failed OAuth request.
           for attempt in $(seq 1 12); do
+            echo "Waiting for the OAuth fixture ($attempt/12)"
             if wp-env run cli wp core is-installed >/dev/null 2>&1; then
               break
             fi
@@ -149,6 +150,7 @@ jobs:
       - name: Check installable plugin
         run: |
           for attempt in $(seq 1 12); do
+            echo "Waiting for the packaged fixture ($attempt/12)"
             if wp-env run cli wp core is-installed >/dev/null 2>&1; then
               break
             fi

@@ -22,9 +22,11 @@ const minimums = {
 	axios: '1.20.0',
 	colord: '2.9.4',
 	compression: '1.8.2',
+	'cross-spawn': '7.1.1',
 	'fast-uri': '3.1.9',
 	'follow-redirects': '1.16.2',
 	hono: '4.13.11',
+	'http-proxy-middleware': '2.0.12',
 	'ip-address': '10.7.4',
 	joi: '18.3.1',
 	katex: '0.18.2',
@@ -39,6 +41,8 @@ const minimums = {
 	'shell-quote': '1.11.0',
 	'smol-toml': '1.9.0',
 	'source-map-js': '1.2.2',
+	terser: '5.51.3',
+	'webpack-dev-middleware': '7.4.6',
 	zod: '4.6.6',
 };
 
@@ -78,6 +82,13 @@ function assertPatchedCopies( packages ) {
 		}
 	}
 	assert.equal( copies( packages, 'sprintf-js' ).length, 0 );
+	for ( const [ path, entry ] of copies( packages, 'ws' ) ) {
+		const minimum = { 7: '7.5.14', 8: '8.23.0' }[
+			entry.version.split( '.' )[ 0 ]
+		];
+		assert.ok( minimum, `${ path } must retain a supported ws major` );
+		assertMinimum( entry.version, minimum, path );
+	}
 	for ( const [ path, entry ] of copies( packages, 'body-parser' ) ) {
 		const minimum = { 1: '1.20.9', 2: '2.4.0' }[
 			entry.version.split( '.' )[ 0 ]
@@ -108,7 +119,7 @@ test( 'every locked copy meets the development dependency security floors', () =
 } );
 
 test( 'installed tooling copies match the audited lockfile', () => {
-	const names = [ ...Object.keys( minimums ), 'body-parser', 'zod' ];
+	const names = [ ...Object.keys( minimums ), 'body-parser', 'ws', 'zod' ];
 	for ( const name of names ) {
 		for ( const [ path, entry ] of copies( lock.packages, name ) ) {
 			const installed = JSON.parse(

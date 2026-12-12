@@ -2,6 +2,19 @@
 
 This register covers advisories in the Node.js dependency tree used for development and frontend asset builds. The production plugin ZIP excludes `node_modules`; built-asset exposure requires separate review. `npm audit --omit=dev` must remain at zero findings.
 
+## 0.9.0 stabilization — 2026-12-12
+
+On Node 24/npm 11, `npm audit --package-lock-only --include=dev` went from 47 affected records (22 distinct advisories) to 42 (14 distinct: 1 critical, 7 high and 6 moderate). The full audit still fails. This is not an exception or a runtime exploitability claim.
+
+Updated cross-spawn, http-proxy-middleware, webpack-dev-middleware, webpack-dev-server, both ws majors, minimatch 10 and Terser without changing the WordPress scripts major. The previous 743-module webpack inspection found no modules from the four remaining families. Compared with the previous build, only chunk version hashes in index.js and the index.asset.php version changed. MCP Apps HTML matched. Build and CI exposure still matters.
+
+- websocket-driver 0.7.5: webpack-dev-server uses SockJS 0.3.24, which requires ^0.7.4. Its Faye consumer accepts >=0.5.1. Wait for a compatible parent or separately validate the protocol before moving to 0.8.3 or later. [GHSA-c4gv-fww2-jp3r](https://github.com/advisories/GHSA-c4gv-fww2-jp3r), [GHSA-v36f-rjg3-3v46](https://github.com/advisories/GHSA-v36f-rjg3-3v46), [GHSA-9g4r-f5gq-qjrr](https://github.com/advisories/GHSA-9g4r-f5gq-qjrr), [GHSA-7487-9gcw-9w8w](https://github.com/advisories/GHSA-7487-9gcw-9w8w), [GHSA-v674-7268-hvqh](https://github.com/advisories/GHSA-v674-7268-hvqh), [GHSA-j7r2-xppq-m353](https://github.com/advisories/GHSA-j7r2-xppq-m353), [GHSA-mxfr-rg9v-vp3c](https://github.com/advisories/GHSA-mxfr-rg9v-vp3c), [GHSA-pgmr-8h6h-x8vv](https://github.com/advisories/GHSA-pgmr-8h6h-x8vv).
+- css-what 6.2.2: css-select and SVGO require ^6.1.0. Review upstream SVG tooling updates. [GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4), [GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942), [GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff).
+- glob 7.2.3: Jest and coverage tooling require 7.x. Upgrade the owning tools before crossing major versions. [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g).
+- minimatch 10.2.6: TypeScript ESLint, ESLint and markdownlint-cli constrain these copies to 10.x. Check the lint/config consumers before migration. [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4).
+
+Earlier inventories below are historical, not the current audit.
+
 ## Beta 2 readiness follow-up — 2026-11-04
 
 Supported owning-package and in-range updates resolve **24 of the 26 distinct advisories** in the earlier checkpoint. A fresh locked install and complete audit now report **54 affected package records: 0 high, 43 moderate, 11 low**, representing these **two unresolved advisories**:

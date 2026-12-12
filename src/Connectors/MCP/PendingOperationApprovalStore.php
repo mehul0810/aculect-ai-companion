@@ -101,17 +101,18 @@ final class PendingOperationApprovalStore {
 			return new \WP_Error( 'approval_payload_invalid', 'The operation is too large or cannot be stored safely.' );
 		}
 		$review_summary = $this->normalize_summary( $review_summary );
-		if ( null !== $review_summary ) {
-			$current_target_fingerprint = $this->target_state_fingerprint( $review_summary['target_id'] );
-			if ( '' !== $expected_target_fingerprint && ( null === $current_target_fingerprint || ! hash_equals( $expected_target_fingerprint, $current_target_fingerprint ) ) ) {
-				return new \WP_Error( 'approval_target_changed', 'The target changed while its review summary was being prepared.' );
-			}
-			$review_summary['target_fingerprint'] = $current_target_fingerprint ?? '';
-			if ( ! preg_match( '/^[a-f0-9]{64}$/', $review_summary['target_fingerprint'] ) ) {
-				return new \WP_Error( 'approval_target_unavailable', 'The target state cannot be verified safely for review.' );
-			}
+		if ( null === $review_summary ) {
+			return new \WP_Error( 'approval_summary_invalid', 'A bounded operation summary is required for human review.' );
 		}
-		$summary_json = null === $review_summary ? null : $this->encode( $review_summary );
+		$current_target_fingerprint = $this->target_state_fingerprint( $review_summary['target_id'] );
+		if ( '' !== $expected_target_fingerprint && ( null === $current_target_fingerprint || ! hash_equals( $expected_target_fingerprint, $current_target_fingerprint ) ) ) {
+			return new \WP_Error( 'approval_target_changed', 'The target changed while its review summary was being prepared.' );
+		}
+		$review_summary['target_fingerprint'] = $current_target_fingerprint ?? '';
+		if ( ! preg_match( '/^[a-f0-9]{64}$/', $review_summary['target_fingerprint'] ) ) {
+			return new \WP_Error( 'approval_target_unavailable', 'The target state cannot be verified safely for review.' );
+		}
+		$summary_json = $this->encode( $review_summary );
 		if ( null === $summary_json || self::MAX_SUMMARY < strlen( $summary_json ) ) {
 			return new \WP_Error( 'approval_summary_invalid', 'A bounded operation summary is required for human review.' );
 		}

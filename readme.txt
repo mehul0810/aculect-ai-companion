@@ -2,155 +2,81 @@
 Contributors: mehul0810
 Tags: ai, mcp, chatgpt, claude, content
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.8.3
+Stable tag: 0.9.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Use ChatGPT, Claude, Grok, and other MCP-compatible AI apps to manage WordPress content, internal linking, media, comments, and site workflows.
+Connect ChatGPT or Claude to WordPress via MCP. Draft posts, review internal links, and control what each assistant can change.
 
 == Description ==
 
-Aculect AI Companion is a secure MCP connector for WordPress. It lets approved AI apps such as ChatGPT, Claude, Grok, and other compatible clients work with your WordPress content, media, comments, and site information through permission-aware workflows.
+**Manage WordPress from the AI assistant you already use.**
 
-Instead of switching between WordPress admin screens, you can ask your AI assistant in plain English to draft a post, update a page, review comments, upload media, inspect safe site details, or prepare long-form content using WordPress blocks.
+Writing a new article? Ask your assistant to find related posts on your site, suggest where to link to them and prepare a draft using WordPress blocks. You can review the draft in the block editor before publishing.
 
-WordPress remains the source of truth. Aculect AI Companion checks the connected WordPress user's permissions before every action, lets administrators choose which optional abilities are available, keeps safe baseline read/discovery abilities default-active, and keeps risky write actions behind configurable controls.
+Aculect AI Companion connects WordPress to ChatGPT, Claude, Grok, Cursor and other apps that support the Model Context Protocol (MCP). You work in your AI app. WordPress checks the connected user's permissions each time the assistant requests an action.
 
-= What is MCP for WordPress? =
+**Before you start:** This is an early release. Test on a development or staging site, not a production site. Your AI app must support remote MCP connections and be able to reach the site over HTTPS. You don't need an Aculect account. Your AI provider may require an account, a particular plan or workspace approval.
 
-MCP stands for Model Context Protocol. In Aculect AI Companion, MCP gives supported AI assistants a structured, permission-controlled way to request WordPress actions. The assistant does not receive direct database access. It can only use the enabled tools exposed by WordPress and approved by an administrator.
+= What can I ask my assistant to do? =
 
-= Why use Aculect AI Companion? =
+Try these prompts with your own topics and pages. Available actions depend on the connection, the enabled tools and your WordPress permissions.
 
-* Connect WordPress to ChatGPT, Claude, Grok, and other MCP-compatible AI apps
-* Offer one bounded, read-only WebMCP page-context tool on public pages in compatible browsers without exposing backend management abilities
-* Create, update, and organize WordPress content through controlled AI workflows
-* Audit internal linking, review link opportunities, and apply approved suggestions through MCP
-* Work with posts, pages, custom post types, categories, tags, comments, and media
-* Use block-aware content workflows instead of raw custom HTML
-* Inspect Site Editor and admin menu surfaces before planning theme or settings work
-* Review AI activity with sanitized audit logs
-* Control access globally, by connection, by role, and by WordPress user permissions
-* Use diagnostics to verify OAuth, MCP, endpoint, and environment readiness
+* **Plan an article:** "Find posts we've published about growing herbs. What's missing from our coverage?"
+* **Draft a post:** "Write a guide to growing basil indoors. Save it as a WordPress draft, not a published post."
+* **Review internal links:** "Suggest three pages I could link to from the basil guide. Show the anchor text and destination for each. Don't insert the links."
+* **Manage comments:** "Summarize pending comments and suggest replies. Don't send them."
+* **Check the site:** "Which theme and plugins are active? List them without changing anything."
 
-Setup is designed to be simple:
+= Connect your assistant and check your first result =
 
-1. Copy your connection URL from AI Companion > Connect.
-2. Choose ChatGPT, Claude, Grok, or another AI app for the right setup guide.
-3. Paste the URL when prompted by your AI app.
-4. Approve the connection on the screen that appears.
+1. After activation, open **Settings > AI Companion > Connect** in WordPress.
+2. Select **Copy endpoint** and follow the guide for your AI app. Paste the URL into the app's remote MCP server or connector settings.
+3. Return to WordPress to review the requested access and return URL. Approve only a connection you started and recognize.
+4. In a conversation with the connector enabled, try this read-only request:
 
-After approval, Aculect AI Companion checks the connected WordPress user's permissions before every action. You can also choose exactly what your AI assistant can do and disconnect assistants at any time.
+"Use Aculect to tell me my site name, WordPress version and active theme. Don't change anything."
 
-= Provider-specific setup notes =
+Check that the details match your staging site. If the assistant can't get them, open **Diagnostics** to check the connection, then review access in **Connections** and **Abilities**. You don't need to grant write access for this check.
 
-* ChatGPT custom apps use an approved snapshot of MCP tools. After an Aculect ability or schema change, refresh the app actions in ChatGPT workspace settings; Business apps may need to be recreated and republished.
-* Claude API integrations should use the `mcp-client-2025-11-20` beta header and reference Aculect from exactly one `mcp_toolset`. Use tool allowlisting and `defer_loading` to reduce initial context. Anthropic documents that the MCP connector is not eligible for Zero Data Retention.
-* Cursor remote MCP setup uses the connection URL with the `url` key. When fixed OAuth registration is required, use `https://www.cursor.com/agents/mcp/oauth/callback` for web and Cursor Agents or `http://localhost:8787/callback` for the desktop app. Toggle the MCP server off and on after ability changes to refresh tool metadata.
+= From a first draft to a content review =
 
-= Features =
+* **Content:** Plan an outline, save a draft or update an existing post, page or supported custom post type. Organize content with categories, tags and custom taxonomies.
+* **Internal linking:** Find gaps in existing articles, review suggested links and apply the ones you approve. Connecting an assistant never inserts links by itself.
+* **SEO:** Update titles, meta descriptions and focus keywords with a supported SEO plugin. With the relevant Rank Math modules active, review recent 404s and check proposed redirects before saving.
+* **Media and comments:** Find, upload or attach media, review the moderation queue and reply to readers.
+* **Navigation:** Preview and confirm edits to existing menu links and submenus in supported classic, hybrid and block themes. These tools don't create menus or items or edit dynamic, custom or inline template navigation.
 
-* Create, edit, and publish posts, pages, and supported custom post types
-* Plan and draft long-form block content for WordPress
-* Audit internal linking, prepare reviewable link suggestions, and apply approved links through MCP
-* Manage categories, tags, custom taxonomies, and content groups
-* Moderate, reply to, and bulk-manage comments
-* Upload, list, update, attach, detach, and safely rename media
-* View safe site settings, active plugins, active themes, and diagnostics
-* Connect, pause, review, and disconnect AI assistants
-* Control which MCP abilities each assistant can use
+= You decide what your assistant can change =
 
-= Supported AI Tools =
+* **Connections:** Choose **Read** to require confirmation before a permitted write. With **Write**, some authorized changes can run without an extra prompt. Pause or disconnect an assistant at any time.
+* **Abilities:** Choose optional tools, set role policies and configure confirmations. Basic discovery and guidance tools stay available to authorized readers. A connection never grants extra WordPress permissions.
+* **Activity:** See which assistant requested an action, which WordPress user it acted as and whether the request succeeded or was blocked.
 
-Aculect AI Companion keeps the primary setup surface focused on:
+An instruction like "don't publish" guides the assistant. Use WordPress permissions and connection settings to enforce limits.
 
-* ChatGPT custom apps. Developer Mode availability depends on your plan and workspace settings.
-* Claude custom connectors through Customize > Connectors.
-* Grok custom MCP connectors through https://grok.com/connectors. Grok must be able to reach your WordPress MCP endpoint over public HTTPS.
-* Cursor remote MCP servers.
-* Standards-compatible remote MCP clients.
+= What's new in 0.9.0? =
 
-Your AI tool must be able to reach your WordPress site over HTTPS to complete OAuth approval and send MCP requests.
+* **MCP Apps:** In **Advanced**, turn on **Enable MCP Apps**, save and reconnect to see interactive results in compatible apps. Review site information or audit findings, pick a pattern or select media. Choosing a reference doesn't insert it. Apps are off by default, and text responses remain available.
+* **Post updates:** When an assistant requests approval in WordPress, review the proposed edit. Approval records your decision. The assistant must submit the same request again to apply it. After an update, you can review revisions in WordPress.
+* **MCP Skills:** Give a compatible assistant reusable instructions for your site. Compare changes before saving or importing a Skill. Imports stay disabled until you enable them. Skills don't grant permissions.
+* **Agent Readiness:** Check which features are enabled and what a connected app has requested. These checks can't confirm what appears on the app's screen.
 
-= Supported Abilities =
+= For developers and agencies =
 
-Admins can enable or disable optional abilities from AI Companion > Abilities after the first assistant connection is active. Baseline read/discovery abilities for core MCP guidance remain default-active and are not individually disableable, but WordPress capabilities, OAuth scopes, connection access, and execution-time policy checks still apply.
+Use Aculect as a remote WordPress MCP server. Clients can read site and content context through MCP resources and discover supported WordPress abilities. Administrators can limit optional tools by role. For example, an editorial team can work on drafts while a site administrator reviews diagnostics.
 
-Long-form content workflows:
+Public WebMCP is separate. In compatible browsers, one read-only tool can return a public page's URL, title, language, meta description and a summary of visible text. It can include links from the same site on request. It skips forms and editable fields and doesn't grant access to WordPress administration.
 
-* Prepare a post outline, section plan, taxonomy recommendations, media recommendations, and SEO recommendations
-* Create a draft from validated serialized WordPress block content
-* Update an existing post with block-safe content workflows
-* Update Rank Math SEO title, description, and focus keywords when Rank Math is active
-* Inspect recent Rank Math 404 Monitor entries and prepare safe Rank Math redirects when those modules are active
+= Help and support =
 
-Content:
-
-* List readable content types, including custom post types
-* List posts, pages, and custom content items with pagination
-* Read one content item by ID
-* Create a post, page, or custom content item with optional featured image, author, and taxonomy assignments
-* Update title, content, excerpt, slug, status, featured image, author, or taxonomy assignments for an existing item
-* Update SEO title, SEO description, and focus keywords for supported SEO plugins
-
-Internal linking with MCP:
-
-* Audit supported content for internal-link gaps and discover relevant on-site content
-* Map potential linking opportunities and prepare reviewable suggestions
-* Review individual suggestions before applying them to supported content
-* Apply approved suggestions only when the connected user's WordPress permissions and configured MCP policy allow the change
-
-Aculect AI Companion keeps internal linking in the MCP content workflow instead of a separate Internal Links admin tab. It does not add links automatically when the plugin is activated or when an AI assistant connects.
-
-Redirects and 404 workflows:
-
-* List bounded Rank Math redirection rules when Rank Math Redirections is active
-* Validate proposed Rank Math redirects before saving them
-* Create one or more Rank Math redirects with per-item results and dry-run support
-* Review recent Rank Math 404 Monitor entries with query strings redacted
-
-Content groups:
-
-* List available categories, tags, and custom content groups
-* List terms for a supported taxonomy with pagination
-* Create a category, tag, or custom content group
-* Update a category, tag, or custom content group
-* Assign or clear existing categories, tags, or custom taxonomy terms on a content item
-* Assign or clear an image for supported taxonomy terms
-
-Comments:
-
-* List comments for review with pagination
-* Read one comment by ID
-* Reply to a comment as the connected WordPress user
-* Moderate comment content or status
-* Bulk moderate multiple comments
-
-Media:
-
-* List media library attachments with pagination
-* Read, update, trash, and safely rename media items
-* Upload media from a public URL with server-side request checks
-* Attach media to posts or detach media from posts
-
-Site information:
-
-* View safe, non-secret site settings
-* View WordPress version, PHP version, active theme, and basic site metadata
-* List installed plugins and active state for users who can manage plugins
-* List installed themes and active state for users who can manage themes
-
-WordPress abilities:
-
-* Discover supported public WordPress abilities registered by WordPress and plugins
-* Inspect one supported public WordPress ability
-* Run a supported public WordPress ability using the connected user's permissions
+Start with the setup guide for your app in **Connect**. For help, visit the [WordPress.org support forum](https://wordpress.org/support/plugin/aculect-ai-companion/). Include the step that failed, your WordPress and plugin versions and the name of your AI app. Leave out credentials, tokens and private site content.
 
 == Third Party Services ==
 
-Aculect AI Companion does not send site data to an external service on activation, page load, cron, or without a site administrator connecting an AI assistant.
+Aculect AI Companion does not automatically send site data to an AI provider on activation, page load or scheduled tasks. A remote assistant needs an approved connection to request WordPress data through MCP. The public WebMCP tool described above runs separately in the browser.
 
 When a site administrator copies the connection URL into an external AI assistant and approves the connection screen in WordPress, that assistant can request the enabled abilities. Depending on the enabled abilities and the connected WordPress user's permissions, requested data may include post titles, post content, excerpts, slugs, statuses, authors, dates, permalinks, category and tag names, media metadata, comments, and safe site settings such as site name, description, URLs, locale, timezone, date format, time format, permalink structure, and active theme name.
 
@@ -166,84 +92,67 @@ Administrators should review the terms and privacy policy for the AI assistant t
 
 == Installation ==
 
-1. Upload the `aculect-ai-companion` folder to the `/wp-content/plugins/` directory, or install the plugin ZIP from WordPress.
-2. Activate Aculect AI Companion from the Plugins screen.
-3. For stronger production hardening, define `ACULECT_AI_COMPANION_ENCRYPTION_KEY` in `wp-config.php` with a unique random value of at least 32 characters. If the constant is not defined, Aculect AI Companion generates a database-managed encryption key automatically.
-4. Open AI Companion > Connect.
-5. Copy your connection URL.
-6. Choose ChatGPT, Claude, Grok, or another AI app for the right setup guide.
-7. Paste the URL when prompted by your AI app.
-8. Approve the connection on the screen that appears.
+1. On your development or staging site, open **Plugins > Add New Plugin** and search for **Aculect AI Companion**, or upload the plugin ZIP.
+2. Install and activate the plugin. Open **Settings > AI Companion > Connect**.
+3. Select **Copy endpoint**. Follow your app's guide to add this URL as a remote MCP connection.
+4. In WordPress, check the return URL and requested permissions before approving. The app supplies its own name, so don't rely on the name alone.
+5. Enable the connection in your AI app and ask: "Use Aculect to tell me my site name, WordPress version and active theme. Don't change anything."
+
+For optional encryption key configuration, see the FAQ. You don't need to edit WordPress files to connect.
 
 == Frequently Asked Questions ==
 
-= Does Aculect AI Companion send my data automatically? =
+= Is this a chatbot for visitors? =
 
-No. Aculect AI Companion does not send site data on activation or admin page load. Data is only available to an AI assistant after an administrator connects that assistant and approves access in WordPress.
+No. You use your own AI app to work on your site. Aculect doesn't add a chat window to your pages.
 
-= What is Aculect AI Companion used for? =
+= Do I need an Aculect account? =
 
-Aculect AI Companion is used to connect WordPress with AI assistants through MCP. Site owners can use it to draft and update content, manage comments, upload media, review safe site information, and run controlled WordPress workflows from tools such as ChatGPT, Claude, Codex, Cursor, Gemini, Grok, and OpenAI-compatible MCP clients.
+No. You may need an account or a specific plan with your AI provider. Check whether your app supports remote MCP connections before installing.
 
-= Does Aculect AI Companion give AI assistants direct database access? =
+= Can I try the plugin in WordPress Playground? =
 
-No. Aculect AI Companion exposes structured MCP tools through WordPress. Connected assistants can only request enabled abilities, and WordPress permissions are checked when each tool runs.
+The WordPress.org preview opens the settings screen in a temporary site. Use it to explore setup and controls. To test a real connection, use a development or staging site your AI app can reach over HTTPS.
 
-= Can ChatGPT or Claude create WordPress posts with Aculect AI Companion? =
+= Can I use ChatGPT or Claude to draft a post without publishing it? =
 
-Yes. After an administrator connects and approves the assistant, ChatGPT, Claude, Codex, Cursor, Gemini, Grok, or another supported MCP client can create WordPress drafts or update content when the required abilities and WordPress permissions are available.
+Yes. Ask for a WordPress draft and check it in **Posts > All Posts**. For a firm publishing limit, use a WordPress account that can create drafts but can't publish. A prompt alone doesn't restrict access.
 
-= Can Aculect AI Companion help with long-form WordPress content? =
+= Will the assistant add internal links automatically? =
 
-Yes. Aculect AI Companion includes guided content workflows for planning long-form posts, validating block content, creating drafts, updating existing content, and applying supported SEO metadata.
+Connecting an assistant doesn't change your links. Ask for suggested anchor text and destinations first. To apply suggestions, the assistant needs the appropriate tools, permissions and approval.
 
-= Can Aculect AI Companion help with internal linking? =
+= Do I need Rank Math for internal link suggestions? =
 
-Yes. When the appropriate MCP abilities are enabled, a connected AI assistant can audit supported content, find relevant on-site pages and posts, prepare reviewable internal-link suggestions, and apply approved suggestions. The workflow stays permission-aware and policy-controlled; Aculect AI Companion does not insert links automatically just because an assistant is connected.
+No. Internal link suggestions use your site's content. With Rank Math active, you can also update supported SEO fields. Its Redirections and 404 Monitor modules let authorized users review redirects and recent errors.
 
-= Does Aculect AI Companion support Rank Math SEO? =
+= Can I limit or revoke access? =
 
-Yes. Aculect AI Companion can update supported Rank Math SEO fields, including SEO title, meta description, and focus keywords, when Rank Math is active and the connected user has permission to edit the content.
+Yes. After connecting, open **Abilities** to disable optional tools or limit them by role. Basic guidance and discovery tools stay enabled for authorized users. Open **Connections** to pause or disconnect an assistant, or disconnect all assistants.
 
-= Does Aculect AI Companion support Rank Math redirects? =
+= Does Aculect send my data automatically? =
 
-Yes. When Rank Math and the relevant Rank Math modules are active, Aculect AI Companion can list redirects, validate proposed redirects, create redirects with dry-run support, and inspect recent 404 Monitor entries for users with the required permissions.
+No site data goes to a remote assistant just because you installed the plugin. Once you approve a connection, its provider can receive data returned by permitted requests. Review your provider's terms and privacy policy before connecting. The separate WebMCP browser tool can return public page text and metadata without an admin connection.
 
-= Can I disconnect access? =
+= Can an assistant access my database directly? =
 
-Yes. Open AI Companion > Connections and disconnect one AI assistant or all active AI assistants.
+No. The assistant requests specific actions through WordPress. Aculect checks access when each tool runs.
 
-= Can I control what my AI assistant can do? =
+= Where can I review what an assistant did? =
 
-Yes. After a connection exists, open AI Companion > Abilities and enable or disable optional abilities. Baseline read/discovery abilities used for core MCP guidance stay default-active so assistants can understand available workflows and blockers. WordPress permissions are still checked every time your AI assistant asks Aculect AI Companion to do something.
+Open **Activity** to see the assistant, WordPress user, requested action, target and result. The log includes sanitized details, not full post contents.
 
-= Why do diagnostics recommend ACULECT_AI_COMPANION_ENCRYPTION_KEY? =
+= Why does Diagnostics recommend an encryption key? =
 
-Aculect AI Companion encrypts OAuth signing key material at rest. It does not use WordPress `AUTH_KEY` or other salts for this. If `ACULECT_AI_COMPANION_ENCRYPTION_KEY` is not defined, the plugin generates a random database-managed key so OAuth setup can continue securely. Define a unique `ACULECT_AI_COMPANION_ENCRYPTION_KEY` constant in `wp-config.php` for stronger protection because the key then lives outside the database. If the active key changes later, connected assistants must reconnect through the normal approval flow.
-
-= Can I review what connected AI assistants changed? =
-
-Yes. Open AI Companion > Activity to review MCP actions requested by connected AI assistants. The activity log stores the assistant, connected WordPress user, action, target, status, and sanitized metadata without storing large content payloads.
-
-= Does Aculect AI Companion require an account with a third-party service? =
-
-Aculect AI Companion does not require a separate product account. To use it with an external AI assistant, you may need an account with that external service.
-
-= Can I try Aculect AI Companion in the WordPress.org preview? =
-
-Yes. The WordPress.org preview opens a temporary WordPress Playground site with Aculect AI Companion active and takes you to the plugin settings screen. The preview is useful for reviewing the setup flow, supported abilities, diagnostics, and activity screens. For a full ChatGPT, Claude, or Grok connection test, use your own HTTPS WordPress site because external AI assistants must be able to reach the WordPress site during OAuth and MCP requests.
+Aculect uses a dedicated key to encrypt OAuth signing material, not your WordPress salts. By default the plugin manages the key in the database. To store it separately, define `ACULECT_AI_COMPANION_ENCRYPTION_KEY` in `wp-config.php` with at least 32 random characters. If you change the active key, assistants must reconnect.
 
 = I use Cloudflare. Can Bot Fight Mode block the connection? =
 
-Yes. Cloudflare Bot Fight Mode can block automated MCP requests from an AI assistant before they reach WordPress. Keep Bot Fight Mode disabled for the hostname used by your Aculect AI Companion connection URL; otherwise setup and later tool calls, such as creating or updating content, may fail even after the assistant was previously connected.
+Yes. Cloudflare Bot Fight Mode can block automated MCP requests from an AI assistant before they reach WordPress. If setup or later tool calls fail, check Aculect connection diagnostics and your Cloudflare security events. Ask the site owner to review edge rules for the connection hostname before changing any protections.
 
 = I use Cloudflare. Can Flexible SSL prevent the connection from working? =
 
 Yes. If your DNS record is proxied through Cloudflare and SSL/TLS mode is set to Flexible, the AI assistant connection may fail. Use an end-to-end HTTPS mode such as Full or Full (strict) with a valid origin certificate for the hostname used by your connection URL.
-
-= Are custom post types and custom taxonomies supported? =
-
-Yes. Aculect AI Companion can work with supported custom post types and custom taxonomies when they are visible through WordPress and the connected user has the required permissions.
 
 = Where do I report security bugs found in this plugin? =
 
@@ -251,41 +160,46 @@ Please report security bugs found in the source code of the Aculect AI Companion
 
 == Screenshots ==
 
-1. Overview tab showing the 0.7.0 AI Companion experience.
-2. Connect tab with a copyable connection link, app chooser, and provider setup guide.
-3. Connections tab for reviewing connected AI assistants, read/write access, pause controls, and disconnect actions.
-4. Abilities tab for controlling global MCP abilities, role policies, and confirmation gates.
-5. Activity tab showing sanitized MCP activity across writes, reads, workflows, blocked calls, and batch jobs.
-6. Learning tab for reviewing assistant feedback and durable Aculect Intelligence suggestions.
-7. Diagnostics tab for checking endpoint, OAuth, MCP, and environment readiness.
-8. Changelog tab with the current 0.8.3 release notes.
+1. Explore the tasks your assistant can help with from Overview.
+2. Copy your connection URL and follow the setup steps for your AI app.
+3. Review access levels, pause an assistant or disconnect it in Connections.
+4. Choose which tools are available to each role and which changes need confirmation in Abilities.
+5. Check Activity to see which requests succeeded and which were blocked.
+6. Review suggested site guidance before accepting it in Learning.
+7. Use Diagnostics to investigate connection problems.
+8. Browse release notes by version in Changelog.
 
 == Development ==
 
-The production package ships built assets and Composer dependencies. Development manifests such as `composer.json`, `composer.lock`, and `package.json` are intentionally excluded from release ZIP files. Generated files under `build/` are not committed to the source repository; release automation generates them before packaging.
-
-For source code, build tooling, and exact dependency manifests, use the public GitHub repository:
-
-https://github.com/mehul0810/aculect-ai-companion
-
-Contributing guidelines:
-
-https://github.com/mehul0810/aculect-ai-companion/blob/main/CONTRIBUTING.md
-
-Security policy:
-
-https://github.com/mehul0810/aculect-ai-companion/security/policy
-
-From the repository checkout, use the Node.js version in `.nvmrc` and rebuild assets with:
-
-`npm ci`
-`npm run build`
-
-Composer dependencies for production releases are installed with:
-
-`composer install --no-dev --prefer-dist --optimize-autoloader`
+The installable ZIP includes built assets and production PHP dependencies. For source code, build instructions and integration details, see the [GitHub repository](https://github.com/mehul0810/aculect-ai-companion), [contributing guide](https://github.com/mehul0810/aculect-ai-companion/blob/main/CONTRIBUTING.md) and [security policy](https://github.com/mehul0810/aculect-ai-companion/security/policy).
 
 == Changelog ==
+
+= 0.9.0 =
+
+* Restored discovery of existing WordPress 7.2 Core site and environment abilities while preserving WordPress permission checks and keeping new Core abilities off by default.
+* Preserved existing navigation spacer markup when WordPress 7.2 changes only the order of its HTML attributes.
+* Added confirmed editing of existing navigation links and submenus across classic, hybrid and block theme sources, with state checks and recovery revisions for block edits. Dynamic/custom navigation, inline template navigation and menu/item creation remain unsupported by the item tools.
+* Made native zero-order classic menu items readable and required an explicitly previewed positive position before editing, without automatic repositioning after an uncertain write.
+* Added opt-in MCP Apps resources and a Site Information card for compatible clients, with the existing text response preserved for other clients.
+* Added authenticated MCP Skills discovery with three packaged core guides and site-local custom Skills managed in WordPress. Imported Skills remain disabled until reviewed and enabled.
+* Added post-update revision review, layout and pattern selection, and selection-only media and content reference pickers for supported MCP Apps, with text results preserved for other clients.
+* Added an exact-post-update approval handoff authenticated by the current WordPress user, plus a direct WordPress Media Library image-upload handoff.
+* Added read-only Agent Readiness diagnostics for plugin and site discovery surfaces.
+* Added a read-only Site Audit App with severity, evidence, recommended next steps, and a complete text fallback.
+* Completed public WebMCP lifecycle handling and delivery diagnostics, with bounded readiness checks, cancellation protection and editable-content exclusion.
+* Clarified Cloudflare connection guidance without claiming that edge challenges can be bypassed.
+* Added a review of current and proposed custom Skill content, references, dependencies, version and digest before saving or importing.
+* Separated enabled MCP features, observed request negotiation, public WebMCP delivery, and unverified host rendering in diagnostics.
+* Kept Cloudflare compatibility unverified until connection testing is completed on the intended hostname.
+* Reduced repeated database queries when reviewing internal links and preparing suggestions.
+* Let MCP clients request shorter responses or fetch site, content and developer context in one call. Full responses remain the default.
+* Changed several admin screens and tables to load on demand, with a retry option if loading fails.
+* Prevented pending or contradictory post-update results from displaying completion details or completed-action links.
+* Corrected indexed content searches and avoided repeating the same lookup when no match is found.
+* Included versioned MCP Apps assets, including both reference pickers, and packaged core Skills in production-package verification.
+* Limited how much content indexing and log cleanup run at once. Unfinished work can retry without changing retention settings.
+* Updated phpseclib to 3.0.59 and lcobucci/jwt to 5.6.2. Release checks now verify packaged PHP dependencies against the lock file and check on-demand assets.
 
 = 0.8.3 =
 
@@ -498,6 +412,10 @@ Composer dependencies for production releases are installed with:
 * Added clearer privacy notes and extra safety checks for testing.
 
 == Upgrade Notice ==
+
+= 0.9.0 =
+
+Adds opt-in MCP Apps presentation and authenticated MCP Skills. Existing OAuth connections and text-only MCP clients retain their established behavior; visual responses depend on host support and the site opt-in.
 
 = 0.8.3 =
 

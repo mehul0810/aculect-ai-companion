@@ -22,10 +22,11 @@ final class IntelligenceContext {
 	/**
 	 * Return high-level site context for connected assistants.
 	 *
+	 * @param array<string, mixed> $args Optional operations format and extra read-only sections.
 	 * @return array<string, mixed>
 	 */
-	public function site(): array {
-		return array(
+	public function site( array $args = array() ): array {
+		$site = array(
 			'type'              => 'site',
 			'label'             => 'Site Intelligence',
 			'description'       => 'Stable WordPress site, theme, locale, and connector context.',
@@ -33,59 +34,95 @@ final class IntelligenceContext {
 			'wordpress'         => $this->wordpress_context(),
 			'theme'             => $this->active_theme(),
 			'connector'         => $this->connector_context(),
-			'operations'        => $this->operations_manifest(),
+			'operations'        => $this->operations_manifest( $args ),
+			'guidance'          => $this->shared_generation_guidance(),
+			'learning_protocol' => $this->learning_protocol(),
+		);
+
+		// All three contexts share one content:read boundary and one current-user manifest.
+		$include = $args['include'] ?? '';
+		if ( 'content' === $include || 'content_and_developer' === $include ) {
+			$site['content'] = $this->content_section();
+		}
+		if ( 'developer' === $include || 'content_and_developer' === $include ) {
+			$site['developer'] = $this->developer_section( false );
+		}
+
+		return $site;
+	}
+
+	/**
+	 * Return content model context for connected assistants.
+	 *
+	 * @param array<string, mixed> $args Optional operations format.
+	 * @return array<string, mixed>
+	 */
+	public function content( array $args = array() ): array {
+		return $this->content_section() + array(
+			'operations'        => $this->operations_manifest( $args ),
 			'guidance'          => $this->shared_generation_guidance(),
 			'learning_protocol' => $this->learning_protocol(),
 		);
 	}
 
 	/**
-	 * Return content model context for connected assistants.
+	 * Return content fields that are not already in the site context.
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function content(): array {
+	private function content_section(): array {
 		return array(
-			'type'              => 'content',
-			'label'             => 'Content Intelligence',
-			'description'       => 'Readable content types, taxonomies, block guidance, and content-generation constraints.',
-			'post_types'        => $this->post_types(),
-			'taxonomies'        => $this->taxonomies(),
-			'block_summary'     => $this->block_collection_summary(),
-			'pattern_summary'   => $this->pattern_collection_summary(),
-			'operations'        => $this->operations_manifest(),
-			'guidance'          => $this->shared_generation_guidance(),
-			'learning_protocol' => $this->learning_protocol(),
+			'type'            => 'content',
+			'label'           => 'Content Intelligence',
+			'description'     => 'Readable content types, taxonomies, block guidance, and content-generation constraints.',
+			'post_types'      => $this->post_types(),
+			'taxonomies'      => $this->taxonomies(),
+			'block_summary'   => ( new BlockKnowledgeAbilities() )->block_summary(),
+			'pattern_summary' => $this->pattern_collection_summary(),
 		);
 	}
 
 	/**
 	 * Return developer-oriented site context without secrets.
 	 *
+	 * @param array<string, mixed> $args Optional operations format.
 	 * @return array<string, mixed>
 	 */
-	public function developer(): array {
+	public function developer( array $args = array() ): array {
+		return $this->developer_section( true ) + array(
+			'connector'         => $this->connector_context(),
+			'operations'        => $this->operations_manifest( $args ),
+			'learning_protocol' => $this->learning_protocol(),
+		);
+	}
+
+	/**
+	 * Reuse the parent site's runtime fields when embedded.
+	 *
+	 * @param bool $standalone Whether this is a standalone developer read.
+	 * @return array<string, mixed>
+	 */
+	private function developer_section( bool $standalone ): array {
 		return array(
-			'type'              => 'developer',
-			'label'             => 'Developer Intelligence',
-			'description'       => 'Safe implementation context for understanding the WordPress runtime and available extension surfaces.',
-			'wordpress'         => $this->wordpress_context(),
-			'theme'             => $this->active_theme(),
-			'features'          => array(
+			'type'             => 'developer',
+			'label'            => 'Developer Intelligence',
+			'description'      => 'Safe implementation context for understanding the WordPress runtime and available extension surfaces.',
+			...( $standalone ? array(
+				'wordpress' => $this->wordpress_context(),
+				'theme'     => $this->active_theme(),
+			) : array() ),
+			'features'         => array(
 				'rest_api_url'                 => $this->function_exists( 'rest_url' ) ? rest_url() : '',
 				'block_registry_available'     => $this->block_registry_available(),
 				'pattern_registry_available'   => $this->pattern_registry_available(),
 				'wordpress_abilities_api'      => $this->function_exists( 'wp_get_abilities' ),
 				'custom_html_block_disallowed' => true,
 			),
-			'content_contract'  => array(
+			'content_contract' => array(
 				'preferred_format' => 'Serialized WordPress block markup using registered blocks and patterns.',
 				'never_use'        => array( self::CUSTOM_HTML_BLOCK_NAME ),
 				'validation_tool'  => ( new AbilitiesRegistry() )->tool_name( 'intelligence.content.validate_blocks' ),
 			),
-			'connector'         => $this->connector_context(),
-			'operations'        => $this->operations_manifest(),
-			'learning_protocol' => $this->learning_protocol(),
 		);
 	}
 
@@ -234,10 +271,13 @@ final class IntelligenceContext {
 	/**
 	 * Return exact MCP operation names for assistants that receive intelligence context first.
 	 *
+	 * @param array<string, mixed> $args Optional operations format.
 	 * @return array<string, mixed>
 	 */
-	private function operations_manifest(): array {
-		return ( new McpToolAvailability() )->operations_manifest_for_current_user();
+	private function operations_manifest( array $args = array() ): array {
+		$manifest = ( new McpToolAvailability() )->operations_manifest_for_current_user();
+
+		return 'compact' === ( $args['context'] ?? '' ) ? CompactOperations::project( $manifest ) : $manifest;
 	}
 
 	/**
@@ -510,61 +550,6 @@ final class IntelligenceContext {
 		}
 
 		return ( new TaxonomyAbilities() )->list_taxonomies();
-	}
-
-	/**
-	 * Return a bounded block collection summary.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function block_collection_summary(): array {
-		if ( ! $this->block_registry_available() ) {
-			return array(
-				'total'     => 0,
-				'available' => false,
-				'items'     => array(),
-			);
-		}
-
-		$result = ( new BlockKnowledgeAbilities() )->list_blocks(
-			array(
-				'context'  => 'compact',
-				'per_page' => 10,
-			)
-		);
-
-		return array(
-			'total'          => (int) ( $result['total'] ?? 0 ),
-			'available'      => true,
-			'items'          => (array) ( $result['items'] ?? array() ),
-			'groups'         => array(
-				'text'   => $this->block_family_summary( 'text' ),
-				'media'  => $this->block_family_summary( 'media' ),
-				'layout' => $this->block_family_summary( 'layout' ),
-			),
-			'discovery_rule' => 'For image, screenshot, page-layout, grid, columns, card, hero, service page, product page, or landing page requests, call intelligence_blocks_list_available with purpose=layout and call intelligence_patterns_list_available before drafting.',
-		);
-	}
-
-	/**
-	 * Return a compact block-family summary.
-	 *
-	 * @param string $family Block family.
-	 * @return array<string, mixed>
-	 */
-	private function block_family_summary( string $family ): array {
-		$result = ( new BlockKnowledgeAbilities() )->list_blocks(
-			array(
-				'context'  => 'compact',
-				'purpose'  => $family,
-				'per_page' => 8,
-			)
-		);
-
-		return array(
-			'total' => (int) ( $result['total'] ?? 0 ),
-			'items' => (array) ( $result['items'] ?? array() ),
-		);
 	}
 
 	/**

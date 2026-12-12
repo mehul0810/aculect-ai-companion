@@ -8,6 +8,8 @@
 
 declare(strict_types=1);
 
+// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- This CLI verifier uses bounded local files and subprocesses to inspect a prepared package.
+
 $root_dir    = dirname( __DIR__ );
 $release_dir = $argv[1] ?? $root_dir . '/release';
 $release_dir = rtrim( (string) $release_dir, '/\\' );
@@ -25,11 +27,32 @@ $required_paths = array(
 	'build/style-index.css',
 	'build/style-index-rtl.css',
 	'vendor/autoload.php',
+	'vendor/composer/installed.json',
+	'assets/js/webmcp.js',
+	'src/WebMCP/WebMcpAssets.php',
+	'src/WebMCP/WebMcpRequestPolicy.php',
+	'src/Diagnostics/WebMcpReadiness.php',
+	'assets/mcp-apps/site-info/v1/site-info.html',
+	'assets/mcp-apps/site-audit/v1/site-audit.html',
+	'assets/mcp-apps/post-update/v1/post-update.html',
+	'assets/mcp-apps/pattern-picker/v1/pattern-picker.html',
+	'assets/mcp-apps/media-picker/v1/media-picker.html',
+	'assets/mcp-apps/content-picker/v1/content-picker.html',
+	'assets/mcp-apps/image-upload/v1/image-upload.html',
+	'src/Admin/McpApprovalQueue.php',
+	'src/Connectors/MCP/McpAppApprovalHandoff.php',
+	'src/Connectors/MCP/PendingApprovalInstaller.php',
+	'src/Connectors/MCP/PendingApprovalCanonicalizer.php',
+	'src/Connectors/MCP/PendingOperationApprovalStore.php',
+	'src/Connectors/MCP/Skills/AgentSkillsDiscoveryCatalog.php',
+	'skills/core/wordpress-site-audit/SKILL.md',
+	'skills/core/content-optimization/SKILL.md',
+	'skills/core/wordpress-troubleshooting/SKILL.md',
 );
 
-foreach ( $required_paths as $path ) {
-	if ( ! file_exists( $release_dir . '/' . $path ) ) {
-		$failures[] = "Required production path is missing: {$path}";
+foreach ( $required_paths as $required_path ) {
+	if ( ! file_exists( $release_dir . '/' . $required_path ) ) {
+		$failures[] = "Required production path is missing: {$required_path}";
 	}
 }
 
@@ -61,11 +84,13 @@ $forbidden_paths = array(
 	'scripts',
 	'TESTING.md',
 	'RELEASE.md',
+	'assets/mcp-apps/runtime',
 	'DESIGN.md',
 	'design-qa.md',
 	'composer.json',
 	'composer.lock',
 	'eslint.config.cjs',
+	'webpack.config.js',
 	'node_modules',
 	'package-lock.json',
 	'package.json',
@@ -78,9 +103,9 @@ $forbidden_paths = array(
 	'vendor/bin',
 );
 
-foreach ( $forbidden_paths as $path ) {
-	if ( file_exists( $release_dir . '/' . $path ) ) {
-		$failures[] = "Development-only path is present: {$path}";
+foreach ( $forbidden_paths as $forbidden_path ) {
+	if ( file_exists( $release_dir . '/' . $forbidden_path ) ) {
+		$failures[] = "Development-only path is present: {$forbidden_path}";
 	}
 }
 
@@ -117,6 +142,23 @@ foreach ( $iterator as $file ) {
 
 $root_composer_file      = $root_dir . '/composer.json';
 $installed_composer_file = $release_dir . '/vendor/composer/installed.json';
+
+// Compare the complete runtime lock, including transitive version and source drift.
+if ( is_file( $installed_composer_file ) ) {
+	$lock      = json_decode( (string) file_get_contents( $root_dir . '/composer.lock' ), true, 512, JSON_THROW_ON_ERROR );
+	$inventory = json_decode( (string) file_get_contents( $installed_composer_file ), true, 512, JSON_THROW_ON_ERROR );
+	$identity  = static function ( array $packages ): array {
+		$rows = array();
+		foreach ( $packages as $package ) {
+			$rows[] = array( $package['name'], $package['version'], $package['source']['reference'] ?? null, $package['dist']['reference'] ?? null );
+		}
+		sort( $rows );
+		return $rows;
+	};
+	if ( false !== ( $inventory['dev'] ?? null ) || $identity( $lock['packages'] ) !== $identity( $inventory['packages'] ?? array() ) ) {
+		$failures[] = 'Installed Composer packages do not match the production lock.';
+	}
+}
 
 if ( file_exists( $root_composer_file ) && file_exists( $installed_composer_file ) ) {
 	$root_composer = json_decode( (string) file_get_contents( $root_composer_file ), true );

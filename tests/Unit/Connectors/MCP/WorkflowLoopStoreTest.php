@@ -191,6 +191,30 @@ final class WorkflowLoopStoreTest extends TestCase {
 		self::assertSame( 'workflow_loop_not_found', $result['error'] );
 	}
 
+	public function test_thin_page_loop_can_find_a_readable_candidate_beyond_a_hidden_window(): void {
+		$this->original_wpdb = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb']     = new WorkflowLoopContentIndexWpdb(
+			array(
+				$this->content_row( 21, 'Inaccessible', 120 ),
+				$this->content_row( 22, 'Readable', 140 ),
+			)
+		);
+		$denied              = $GLOBALS['aculect_ai_companion_test_denied_post_ids'] ?? array();
+		try {
+			$GLOBALS['aculect_ai_companion_test_denied_post_ids'] = array( 21 );
+			$result = ( new WorkflowLoopStore() )->create(
+				array(
+					'source' => 'thin_pages',
+					'limit'  => 1,
+				)
+			);
+			self::assertSame( 'success', $result['status'] );
+			self::assertSame( array( 22 ), array_column( $result['items'], 'id' ) );
+		} finally {
+			$GLOBALS['aculect_ai_companion_test_denied_post_ids'] = $denied;
+		}
+	}
+
 	public function test_create_thin_page_loop_uses_index_candidates(): void {
 		$this->original_wpdb = $GLOBALS['wpdb'] ?? null;
 		$GLOBALS['wpdb']     = new WorkflowLoopContentIndexWpdb(
@@ -244,6 +268,14 @@ final class WorkflowLoopStoreTest extends TestCase {
 	 * @return array<string, mixed>
 	 */
 	private function content_row( int $id, string $title, int $words, bool $stale = false ): array {
+		$GLOBALS['aculect_ai_companion_test_posts'][ $id ] = new \WP_Post(
+			array(
+				'ID'          => $id,
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_title'  => $title,
+			)
+		);
 		return array(
 			'object_id'    => $id,
 			'post_type'    => 'page',
@@ -298,11 +330,12 @@ final class WorkflowLoopContentIndexWpdb {
 	public function get_results( string $query, string $output ): array {
 		unset( $output );
 
-		if ( ! str_contains( $query, 'SELECT * FROM' ) ) {
+		if ( ! str_contains( $query, 'FROM %i' ) || ! str_ends_with( (string) ( $this->last_args[0] ?? '' ), 'aculect_ai_content_index' ) ) {
 			return array();
 		}
 
-		return $this->filtered_rows();
+		list( $limit, $offset ) = array_slice( $this->last_args, -2 );
+		return array_slice( $this->filtered_rows(), $offset, $limit );
 	}
 
 	public function get_var( string $query ): int {

@@ -2122,7 +2122,7 @@ if ( ! function_exists( 'esc_html' ) ) {
 	 * @param string $text Raw text.
 	 */
 	function esc_html( string $text ): string {
-		return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+		return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8', false );
 	}
 }
 
@@ -2394,64 +2394,7 @@ if ( ! function_exists( 'rest_get_server' ) ) {
 	}
 }
 
-if ( ! class_exists( 'WP_Block_Type_Registry' ) ) {
-	/**
-	 * Minimal block type registry test double.
-	 */
-	class WP_Block_Type_Registry {
-
-		private static ?self $instance = null;
-
-		/**
-		 * Return the singleton registry.
-		 */
-		public static function get_instance(): self {
-			if ( null === self::$instance ) {
-				self::$instance = new self();
-			}
-
-			return self::$instance;
-		}
-
-		/**
-		 * Register a test block.
-		 *
-		 * @param string              $name Block name.
-		 * @param array<string,mixed> $args Block metadata.
-		 */
-		public function register( string $name, array|object $args = array() ): object {
-			$block       = is_object( $args ) ? $args : (object) $args;
-			$block->name = $name;
-
-			$GLOBALS['aculect_ai_companion_test_blocks'][ $name ] = $block;
-
-			return $block;
-		}
-
-		/**
-		 * Return all registered test blocks.
-		 *
-		 * @return array<string, object>
-		 */
-		public function get_all_registered(): array {
-			return $GLOBALS['aculect_ai_companion_test_blocks'];
-		}
-
-		/**
-		 * Return one registered test block.
-		 */
-		public function get_registered( string $name ): ?object {
-			return $GLOBALS['aculect_ai_companion_test_blocks'][ $name ] ?? null;
-		}
-
-		/**
-		 * Reset registered test blocks.
-		 */
-		public function unregister_all(): void {
-			$GLOBALS['aculect_ai_companion_test_blocks'] = array();
-		}
-	}
-}
+require_once __DIR__ . '/Support/BlockTypeRegistry.php';
 
 if ( ! class_exists( 'WP_Block_Patterns_Registry' ) ) {
 	/**
@@ -2479,7 +2422,7 @@ if ( ! class_exists( 'WP_Block_Patterns_Registry' ) ) {
 		 * @param array<string,mixed> $pattern Pattern metadata.
 		 */
 		public function register( string $name, array $pattern ): bool {
-			$pattern['name'] = $pattern['name'] ?? $name;
+			$pattern['name'] = $name;
 
 			$GLOBALS['aculect_ai_companion_test_patterns'][ $name ] = $pattern;
 
@@ -2489,10 +2432,10 @@ if ( ! class_exists( 'WP_Block_Patterns_Registry' ) ) {
 		/**
 		 * Return all registered test patterns.
 		 *
-		 * @return array<string, array<string, mixed>>
+		 * @return list<array<string, mixed>>
 		 */
 		public function get_all_registered(): array {
-			return $GLOBALS['aculect_ai_companion_test_patterns'];
+			return array_values( $GLOBALS['aculect_ai_companion_test_patterns'] );
 		}
 
 		/**
@@ -2577,14 +2520,14 @@ if ( ! class_exists( 'WP_REST_Request' ) ) {
 			private string $body = ''
 		) {}
 
-		/**
-		 * Return one request parameter.
-		 *
-		 * @param string $key Parameter name.
-		 * @return mixed
-		 */
+		/** Return one request parameter. */
 		public function get_param( string $key ): mixed {
 			return $this->params[ $key ] ?? null;
+		}
+
+		/** Return route captures independently of body parameters. */
+		public function get_url_params(): array {
+			return $this->params;
 		}
 
 		/**

@@ -387,6 +387,8 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		self::assertFalse( $result['policy']['mutation_policy']['content_mutation'] );
 		self::assertArrayHasKey( 'health_summary', $result );
 		self::assertSame( 'internal-link-health-v1', $result['health_summary']['methodology']['version'] );
+		self::assertSame( 1, $this->wpdb->graph_counts );
+		self::assertSame( 1, $result['total'] );
 		self::assertSame( 'site_index', $result['health_summary']['scope'] );
 		self::assertSame( 1, $result['health_summary']['counts']['orphan_content'] );
 		self::assertSame( 1, $result['health_summary']['counts']['stale_index_rows'] );
@@ -492,6 +494,44 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		self::assertTrue( $result['action_queue']['has_more'] );
 		self::assertSame( 15, $result['action_queue']['bounds']['candidate_scan_limit'] );
 		self::assertSame( 5, $result['health_summary']['counts']['action_queue_return_limit'] );
+		self::assertSame( array( array( 15, 0 ) ), $this->wpdb->graph_windows );
+		self::assertCount( 10, $result['items'] );
+		self::assertSame( 10, $result['per_page'] );
+		self::assertSame( 15, $result['action_queue']['total'] );
+
+		$abilities = new IntelligenceIndexAbilities();
+		$this->wpdb->graph_windows = array();
+		$larger = $abilities->audit_internal_links( array( 'per_page' => 20, 'queue_limit' => 1 ) );
+		self::assertSame( array( array( 20, 0 ) ), $this->wpdb->graph_windows );
+		self::assertCount( 20, $larger['items'] );
+		self::assertSame( 3, $larger['action_queue']['total'] );
+
+		$this->wpdb->graph_windows = array();
+		$later = $abilities->audit_internal_links( array( 'page' => 2, 'per_page' => 5 ) );
+		self::assertSame( array( array( 5, 5 ), array( 15, 0 ) ), $this->wpdb->graph_windows );
+		self::assertSame( 1006, $later['items'][0]['id'] );
+		self::assertSame( 1001, $later['action_queue']['items'][0]['post_id'] );
+
+		$this->wpdb->graph_windows = array();
+		$abilities->audit_internal_links( array( 'state' => 'all' ) );
+		self::assertSame( array( array( 10, 0 ), array( 30, 0 ) ), $this->wpdb->graph_windows );
+	}
+
+	public function test_failed_page_read_does_not_poison_the_action_queue(): void {
+		$GLOBALS['aculect_ai_companion_test_posts'][11] = new \WP_Post(
+			array(
+				'ID'          => 11,
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_title'  => 'Visible page',
+			)
+		);
+		$this->wpdb->rows['content-11'] = $this->indexedContentRow( 11, 'Visible page', 'Indexed summary.' );
+		$this->wpdb->fail_next_window   = true;
+		$result = ( new IntelligenceIndexAbilities() )->audit_internal_links( array() );
+		self::assertSame( array(), $result['items'] );
+		self::assertSame( array( 11 ), array_column( $result['action_queue']['items'], 'post_id' ) );
+		self::assertCount( 2, $this->wpdb->graph_windows );
 	}
 
 	public function test_audit_internal_links_uses_visible_scope_when_global_summary_is_denied(): void {
@@ -531,9 +571,16 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		$result = ( new IntelligenceIndexAbilities() )->audit_internal_links( array() );
 
 		self::assertTrue( $result['health_summary']['counts']['filtered_by_access'] );
+		self::assertSame( 0, $this->wpdb->graph_counts );
 		self::assertSame( 'visible_content', $result['health_summary']['scope'] );
 		self::assertSame( 1, $result['health_summary']['counts']['total_indexed_items'] );
 		self::assertSame( array( 11 ), array_column( $result['action_queue']['items'], 'post_id' ) );
+		$GLOBALS['aculect_ai_companion_test_denied_post_ids'] = array( 11 );
+		$restricted = ( new IntelligenceIndexAbilities() )->audit_internal_links( array( 'per_page' => 1 ) );
+		self::assertSame( array(), $restricted['items'] );
+		self::assertSame( 0, $restricted['total'] );
+		self::assertSame( array( 12 ), array_column( $restricted['action_queue']['items'], 'post_id' ) );
+		self::assertSame( 0, $this->wpdb->graph_counts );
 	}
 
 	public function test_internal_link_policy_context_exposes_active_limits_without_mutation(): void {
@@ -594,6 +641,7 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 			'Internal link strategy already linked from the source.',
 			array( 'content' )
 		);
+		$GLOBALS['aculect_ai_companion_test_posts'][303] = new \WP_Post( array( 'ID' => 303, 'post_type' => 'page', 'post_status' => 'publish' ) );
 		$this->wpdb->linked_target_ids[101] = array( 303 );
 		$this->wpdb->link_stats             = array(
 			101 => array(
@@ -943,6 +991,12 @@ final class IntelligenceIndexMemoryWpdb {
 	 */
 	public array $link_stats = array();
 
+	public int $graph_counts = 0;
+	/** @var list<array{int,int}> Graph detail LIMIT/OFFSET pairs. */
+	public array $graph_windows = array();
+	public bool $fail_next_window = false;
+	public string $last_error = '';
+
 	/**
 	 * Existing anchor usage aggregate rows.
 	 *
@@ -975,10 +1029,6 @@ final class IntelligenceIndexMemoryWpdb {
 	 * @param string $query Prepared query.
 	 */
 	public function get_var( string $query ): ?int {
-		if ( str_contains( $query, 'FROM (SELECT idx.object_id' ) ) {
-			return $this->audit_count_for_query( $query );
-		}
-
 		if ( str_contains( $query, 'SELECT COUNT(*) FROM %i links' ) ) {
 			return count(
 				array_filter(
@@ -1006,6 +1056,18 @@ final class IntelligenceIndexMemoryWpdb {
 	 */
 	public function get_results( string $query, string $output ): array {
 		unset( $output );
+
+		if ( str_contains( $query, 'SELECT idx.* FROM (' ) ) {
+			list( $limit, $offset ) = array_slice( $this->last_args, -2 );
+			$this->graph_windows[] = array( $limit, $offset );
+			$this->last_error = '';
+			if ( $this->fail_next_window ) {
+				$this->last_error       = 'Synthetic detail failure';
+				$this->fail_next_window = false;
+				return array();
+			}
+			return array_slice( $this->content_rows(), $offset, $limit );
+		}
 
 		if ( str_contains( $query, 'FROM %i links' ) ) {
 			return array_values(
@@ -1115,6 +1177,11 @@ final class IntelligenceIndexMemoryWpdb {
 			return array( 'Name' => (string) ( $this->last_args[0] ?? '' ), 'Engine' => 'InnoDB' );
 		}
 
+		if ( str_contains( $query, 'AS orphan_count' ) ) {
+			++$this->graph_counts;
+			return $this->audit_counts();
+		}
+
 		if ( str_contains( $query, 'COUNT(*) AS total' ) && str_contains( $query, 'latest_indexed_at' ) ) {
 			$rows   = $this->content_rows();
 			$latest = '';
@@ -1156,48 +1223,30 @@ final class IntelligenceIndexMemoryWpdb {
 	}
 
 	/**
-	 * Return an internal-link audit count that mirrors repository thresholds.
+	 * Collect totals independently of the SQL builder using the default thresholds.
 	 *
-	 * @param string $query Prepared query.
+	 * @return array<string, int>
 	 */
-	private function audit_count_for_query( string $query ): int {
-		return count(
-			array_filter(
-				$this->content_rows(),
-				function ( array $row ) use ( $query ): bool {
-					$inbound  = (int) ( $row['inbound_internal_links'] ?? 0 );
-					$outbound = (int) ( $row['outbound_internal_links'] ?? 0 );
-					$words    = (int) ( $row['word_count'] ?? 0 );
-					$stale    = ! empty( $row['stale'] );
+	private function audit_counts(): array {
+		$rows   = $this->content_rows();
+		$counts = array( 'total' => count( $rows ) );
+		foreach ( $rows as $row ) {
+			$inbound = (int) ( $row['inbound_internal_links'] ?? 0 );
+			$flags   = array(
+				'orphan'      => 0 === $inbound,
+				'underlinked' => 1 === $inbound,
+				'thin'        => (int) ( $row['word_count'] ?? 0 ) <= 300,
+				'stale'       => ! empty( $row['stale'] ),
+				'link_heavy'  => (int) ( $row['outbound_internal_links'] ?? 0 ) > 25,
+			);
+			$flags['needs_review'] = in_array( true, $flags, true );
+			foreach ( $flags as $state => $match ) {
+				$key            = $state . '_count';
+				$counts[ $key ] = ( $counts[ $key ] ?? 0 ) + (int) $match;
+			}
+		}
 
-					if ( str_contains( $query, 'HAVING inbound_internal_links = 0' ) && ! str_contains( $query, 'OR' ) ) {
-						return 0 === $inbound;
-					}
-
-					if ( str_contains( $query, 'HAVING inbound_internal_links > 0 AND inbound_internal_links < %d' ) ) {
-						return $inbound > 0 && $inbound < 2;
-					}
-
-					if ( str_contains( $query, 'HAVING idx.word_count <= %d' ) && ! str_contains( $query, 'OR' ) ) {
-						return $words <= 300;
-					}
-
-					if ( str_contains( $query, 'HAVING idx.stale = 1' ) ) {
-						return $stale;
-					}
-
-					if ( str_contains( $query, 'HAVING outbound_internal_links > %d' ) && ! str_contains( $query, 'OR' ) ) {
-						return $outbound > 25;
-					}
-
-					if ( str_contains( $query, 'HAVING inbound_internal_links = 0 OR' ) ) {
-						return 0 === $inbound || ( $inbound > 0 && $inbound < 2 ) || $words <= 300 || $stale || $outbound > 25;
-					}
-
-					return true;
-				}
-			)
-		);
+		return $counts;
 	}
 
 	/**

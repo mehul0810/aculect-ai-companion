@@ -1,7 +1,23 @@
-import { ChangelogDashboard } from './Admin/changelog/ChangelogDashboard';
-import { MemoryRecordCard } from './Admin/memory/MemoryRecordCard';
+import {
+	AdvancedSection,
+	AdvancedSettingRow,
+} from './Admin/advanced/AdvancedLayout';
+import { McpAppsSetting } from './Admin/advanced/McpAppsSetting';
+import { ApprovalTabLink } from './Admin/approval/ApprovalTabLink';
+import { tabUrl } from './admin-tab-url.mjs';
 import { ActionForm } from './Admin/shared/ActionForm';
 import { EmptyState } from './Admin/shared/EmptyState';
+import {
+	SkillsDashboard,
+	ChangelogDashboard,
+	MemoryRecordCard,
+	AgentReadinessPanel,
+} from './Admin/shared/DeferredFeatures';
+import { useDataViewsModule } from './Admin/shared/useDataViewsModule';
+import {
+	OverviewCircuit,
+	OverviewFeatureCard,
+} from './Admin/overview/OverviewDecorations';
 import {
 	isPlainObject,
 	safeExternalUrl,
@@ -54,6 +70,7 @@ import {
 } from './connect-wizard.mjs';
 import { tabOverflowState, tabScrollTarget } from './tab-navigation.mjs';
 import { AccessibleTabList } from './accessible-tabs.mjs';
+
 import { initialLearningSurface } from './learning-surface.mjs';
 import {
 	MemoryPagination,
@@ -109,6 +126,7 @@ const SETTINGS_TABS = [
 	{ name: 'connect', title: 'Connect', icon: link },
 	{ name: 'connections', title: 'Connections', icon: people },
 	{ name: 'abilities', title: 'Abilities', icon: plugins },
+	{ name: 'skills', title: 'Skills', icon: postContent },
 	{ name: 'activity', title: 'Activity', icon: chartBar },
 	{ name: 'learning', title: 'Learning', icon: comment },
 	{ name: 'diagnostics', title: 'Diagnostics', icon: shield },
@@ -257,26 +275,6 @@ function initialTabName( tabs ) {
 			: defaultTab;
 	} catch {
 		return defaultTab;
-	}
-}
-
-function tabUrl( tabName, adminPageUrl = '' ) {
-	const normalizedTabName = normalizeTabName( tabName );
-
-	try {
-		const url = new URL( adminPageUrl || window.location.href );
-		url.searchParams.set( 'page', 'aculect-ai-companion' );
-		if ( normalizedTabName === 'overview' ) {
-			url.searchParams.delete( TAB_QUERY_PARAM );
-		} else {
-			url.searchParams.set( TAB_QUERY_PARAM, normalizedTabName );
-		}
-
-		return url.toString();
-	} catch {
-		return normalizedTabName === 'overview'
-			? 'options-general.php?page=aculect-ai-companion'
-			: `options-general.php?page=aculect-ai-companion&tab=${ normalizedTabName }`;
 	}
 }
 
@@ -729,42 +727,13 @@ function TabLoadingState( {
 	);
 }
 
-function useDataViewsModule() {
-	const [ dataViewsModule, setDataViewsModule ] = useState( null );
-
-	useEffect( () => {
-		let isMounted = true;
-
-		import( '@wordpress/dataviews/wp' )
-			.then( ( nextModule ) => {
-				if ( isMounted ) {
-					setDataViewsModule( nextModule );
-				}
-			} )
-			.catch( () => {
-				if ( isMounted ) {
-					setDataViewsModule( { loadError: true } );
-				}
-			} );
-
-		return () => {
-			isMounted = false;
-		};
-	}, [] );
-
-	return dataViewsModule;
-}
-
-function DataViewLoadingState( { label, failed = false } ) {
+function DataViewLoadingState( { label, failed = false, onRetry } ) {
 	if ( failed ) {
 		return (
 			<Notice status="error" isDismissible={ false }>
 				The table could not load.{ ' ' }
-				<Button
-					variant="link"
-					onClick={ () => window.location.reload() }
-				>
-					Reload this page
+				<Button variant="link" onClick={ onRetry }>
+					Try again
 				</Button>
 			</Notice>
 		);
@@ -3686,6 +3655,7 @@ function ConnectionsDataViews( {
 				<DataViewLoadingState
 					label="Loading connections table"
 					failed={ dataViewsModule?.loadError }
+					onRetry={ dataViewsModule?.retry }
 				/>
 			</div>
 		);
@@ -3813,67 +3783,6 @@ function ConnectionsSidePanels( {
 	);
 }
 
-function AdvancedSection( { icon, title, description, children } ) {
-	return (
-		<section className="aculect-ai-companion-advanced-section">
-			<div className="aculect-ai-companion-advanced-section__header">
-				<span
-					className="aculect-ai-companion-advanced-section__icon"
-					aria-hidden="true"
-				>
-					<Icon icon={ icon } size={ 20 } />
-				</span>
-				<div>
-					<h3 className="aculect-ai-companion-advanced-section__title">
-						{ title }
-					</h3>
-					<p className="aculect-ai-companion-advanced-section__description">
-						{ description }
-					</p>
-				</div>
-			</div>
-			<div className="aculect-ai-companion-advanced-section__body">
-				{ children }
-			</div>
-		</section>
-	);
-}
-
-function AdvancedSettingRow( {
-	title,
-	description,
-	status,
-	statusTone = '',
-	children,
-} ) {
-	return (
-		<div className="aculect-ai-companion-advanced-setting">
-			<div className="aculect-ai-companion-advanced-setting__content">
-				<div className="aculect-ai-companion-advanced-setting__title">
-					<h4 className="aculect-ai-companion-advanced-setting__heading">
-						{ title }
-					</h4>
-					{ status && (
-						<span
-							className={ `aculect-ai-companion-advanced-setting__status ${ statusTone }` }
-						>
-							{ status }
-						</span>
-					) }
-				</div>
-				<p className="aculect-ai-companion-advanced-setting__description">
-					{ description }
-				</p>
-			</div>
-			{ children && (
-				<div className="aculect-ai-companion-advanced-setting__control">
-					{ children }
-				</div>
-			) }
-		</div>
-	);
-}
-
 function AdvancedRoleControls( {
 	roleConnections,
 	roleConnectionsEnabled,
@@ -3910,6 +3819,8 @@ function AdvancedRoleControls( {
 }
 
 function AdvancedDashboard( {
+	mcpAppsEnabled,
+	onMcpAppsChange,
 	data,
 	diagnostics,
 	roleConnections,
@@ -3987,6 +3898,12 @@ function AdvancedDashboard( {
 
 			<div className="aculect-ai-companion-advanced-layout">
 				<div className="aculect-ai-companion-advanced-main">
+					<McpAppsSetting
+						settings={ data.mcpApps }
+						enabled={ mcpAppsEnabled }
+						onChange={ onMcpAppsChange }
+						formId={ advancedSettingsFormId }
+					/>
 					<AdvancedSection
 						icon={ shield }
 						title="Security and access"
@@ -4845,6 +4762,11 @@ function DiagnosticsDashboard( {
 					/>
 				</aside>
 			</div>
+			<AgentReadinessPanel
+				readiness={ data.agentReadiness }
+				isRunning={ isRunning }
+				onCopy={ onCopy }
+			/>
 
 			{ drawer?.type === 'guidance' && (
 				<DiagnosticGuidanceDrawer
@@ -5467,48 +5389,6 @@ function ConnectPermissionsSummary( {
 	);
 }
 
-function OverviewFeatureCard( { icon, title, children } ) {
-	return (
-		<div className="aculect-ai-companion-feature-card">
-			<span
-				className="aculect-ai-companion-feature-card__icon"
-				aria-hidden="true"
-			>
-				<Icon icon={ icon } size={ 20 } />
-			</span>
-			<div className="aculect-ai-companion-feature-card__body">
-				<h3 className="aculect-ai-companion-feature-card__title">
-					{ title }
-				</h3>
-				<p className="aculect-ai-companion-feature-card__copy">
-					{ children }
-				</p>
-			</div>
-		</div>
-	);
-}
-
-function OverviewCircuit( { brandIconUrl } ) {
-	return (
-		<div
-			className="aculect-ai-companion-overview-circuit"
-			aria-hidden="true"
-		>
-			<span className="aculect-ai-companion-overview-circuit__line is-horizontal" />
-			<span className="aculect-ai-companion-overview-circuit__line is-vertical" />
-			<span className="aculect-ai-companion-overview-circuit__node is-top" />
-			<span className="aculect-ai-companion-overview-circuit__node is-left" />
-			<span className="aculect-ai-companion-overview-circuit__node is-right" />
-			<span className="aculect-ai-companion-overview-circuit__node is-bottom" />
-			<div className="aculect-ai-companion-overview-circuit__logo">
-				{ brandIconUrl && (
-					<img src={ brandIconUrl } alt="" aria-hidden="true" />
-				) }
-			</div>
-		</div>
-	);
-}
-
 function normalizedAbilityGroup( value ) {
 	return String( value || 'Other' ).trim() || 'Other';
 }
@@ -5945,6 +5825,7 @@ function AbilityDashboard( {
 							<DataViewLoadingState
 								label="Loading abilities table"
 								failed={ dataViewsModule?.loadError }
+								onRetry={ dataViewsModule?.retry }
 							/>
 						) }
 					</div>
@@ -6715,6 +6596,9 @@ function SettingsApp() {
 			null,
 		[ providers, selectedConnectProviderId ]
 	);
+	const [ mcpAppsEnabled, setMcpAppsEnabled ] = useState(
+		Boolean( data.mcpApps?.enabled )
+	);
 	const [ loggingEnabled, setLoggingEnabled ] = useState(
 		Boolean( diagnostics.loggingEnabled )
 	);
@@ -7151,6 +7035,9 @@ function SettingsApp() {
 							</a>
 						);
 					} ) }
+					<ApprovalTabLink
+						href={ tabUrl( 'approvals', data.adminPageUrl ) }
+					/>
 				</nav>
 				{ tabsOverflow.hasOverflow && (
 					<div className="aculect-ai-companion-tabs-controls">
@@ -7781,6 +7668,15 @@ function SettingsApp() {
 						);
 					}
 
+					if ( tab.name === 'skills' ) {
+						return (
+							<SkillsDashboard
+								apiUrl={ data.skillsApiUrl }
+								nonce={ data.settingsRestNonce }
+							/>
+						);
+					}
+
 					if ( tab.name === 'activity' ) {
 						return (
 							<div className="aculect-ai-companion-activity-dashboard">
@@ -8122,6 +8018,8 @@ function SettingsApp() {
 					if ( tab.name === 'advanced' ) {
 						return (
 							<AdvancedDashboard
+								mcpAppsEnabled={ mcpAppsEnabled }
+								onMcpAppsChange={ setMcpAppsEnabled }
 								data={ data }
 								diagnostics={ diagnostics }
 								roleConnections={ roleConnections }

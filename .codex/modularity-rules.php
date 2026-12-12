@@ -103,7 +103,7 @@ return array(
 		),
 		array(
 			'path'      => 'src/Intelligence/ContentIndexer.php',
-			'max_lines' => 1608,
+			'max_lines' => 1489,
 			'owner'     => 'Intelligence',
 			'reason'    => 'Index extraction and queue orchestration need separation.',
 			'issue'     => '#430',

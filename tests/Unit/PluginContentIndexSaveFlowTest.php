@@ -257,6 +257,62 @@ final class PluginContentIndexSaveFlowTest extends TestCase {
 		self::assertSame( $retry_generation, get_option( $option_name, '' ) );
 	}
 
+	public function test_stale_discovery_limits_admission_and_resumes_past_a_full_window(): void {
+		for ( $id = 1; $id <= 117; ++$id ) {
+			$GLOBALS['wpdb']->content_rows[ $id ] = array(
+				'object_id' => $id,
+				'stale'     => 1,
+			);
+		}
+
+		$pending = 0;
+		for ( $run = 1; $run <= 24; ++$run ) {
+			// Creating a fresh worker simulates resuming from durable state.
+			$result = ( new ContentIndexer() )->run_stale_sweep();
+			$added  = $result['remaining_items'] + $result['processed_items'] - $pending;
+			self::assertLessThanOrEqual( 6, $added );
+			self::assertSame( 24 === $run ? 2 : 5, $result['processed_items'] );
+			self::assertSame( 24 === $run ? 'complete' : 'partial', $result['status'] );
+			self::assertSame( 0, $result['error_count'] );
+			$pending = $result['remaining_items'];
+		}
+		self::assertSame( 0, $pending );
+		self::assertSame( array(), $GLOBALS['wpdb']->content_rows );
+		$reads = array_values(
+			array_filter(
+				$GLOBALS['wpdb']->prepared,
+				static fn ( array $query ): bool => str_contains( $query['query'], 'WHERE stale = 1' )
+			)
+		);
+		// One bounded discovery query per run and a final check when the queue empties.
+		self::assertCount( 25, $reads );
+		self::assertSame( 6, $reads[0]['args'][1] );
+		self::assertSame( 1, $reads[24]['args'][1] );
+	}
+
+	public function test_missing_queue_write_cannot_end_a_sweep_as_complete(): void {
+		$GLOBALS['wpdb']->content_rows[43] = array( 'object_id' => 43, 'stale' => 1 );
+		$GLOBALS['aculect_ai_companion_test_failed_option_adds'] = array( 'aculect_ai_companion_pending_index_43' );
+		$result = ( new ContentIndexer() )->run_stale_sweep();
+		self::assertSame( 'partial', $result['status'] );
+		self::assertSame( 1, $result['error_count'] );
+		self::assertSame( 0, $result['processed_items'] );
+		self::assertNotFalse( wp_next_scheduled( ContentIndexer::STALE_SWEEP_RECOVERY_HOOK ) );
+		$GLOBALS['aculect_ai_companion_test_failed_option_adds'] = array();
+		$retried = ( new ContentIndexer() )->run_stale_sweep();
+		self::assertSame( 'complete', $retried['status'] );
+		self::assertSame( 1, $retried['processed_items'] );
+		self::assertFalse( wp_next_scheduled( ContentIndexer::STALE_SWEEP_RECOVERY_HOOK ) );
+	}
+
+	public function test_discovery_read_failure_preserves_recovery_instead_of_reporting_empty(): void {
+		$GLOBALS['wpdb']->fail_discovery = true;
+		$result = ( new ContentIndexer() )->run_stale_sweep();
+		self::assertSame( 'partial', $result['status'] );
+		self::assertSame( 1, $result['error_count'] );
+		self::assertNotFalse( wp_next_scheduled( ContentIndexer::STALE_SWEEP_RECOVERY_HOOK ) );
+	}
+
 	public function test_stale_sweep_processes_at_most_five_queued_posts_per_run(): void {
 		$indexer = new ContentIndexer();
 		for ( $post_id = 34201; $post_id <= 34207; ++$post_id ) {

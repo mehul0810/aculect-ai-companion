@@ -429,14 +429,15 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function audit_internal_links( array $args ): array {
-		$state = sanitize_key( (string) ( $args['state'] ?? 'needs_review' ) );
+		$window = new InternalLinkAuditWindow( $this->repo(), $args );
+		$state  = sanitize_key( (string) ( $args['state'] ?? 'needs_review' ) );
 		if ( in_array( $state, array( 'broken', 'missing_target', 'unreadable_target', 'unpublished_target', 'stale_permalink', 'redirected' ), true ) ) {
 			$result = $this->audit_internal_link_targets( $args, $state );
 
-			return $this->with_internal_link_health( $result, $args );
+			return $this->with_internal_link_health( $result, $args, $window );
 		}
 
-		$result = $this->repo()->internal_link_audit( $args, false );
+		$result = $window->page();
 		$policy = $this->internal_link_policy()->active();
 		$items  = array_values(
 			array_filter(
@@ -472,19 +473,20 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			'policy'          => $this->internal_link_policy()->guidance(),
 		);
 
-		return $this->with_internal_link_health( $result, $args );
+		return $this->with_internal_link_health( $result, $args, $window );
 	}
 
 	/**
 	 * Add a compact internal-link health summary and action queue.
 	 *
-	 * @param array<string, mixed> $result Audit result.
-	 * @param array<string, mixed> $args   Audit args.
+	 * @param array<string, mixed>    $result Audit result.
+	 * @param array<string, mixed>    $args   Audit args.
+	 * @param InternalLinkAuditWindow $window Current audit windows.
 	 * @return array<string, mixed>
 	 */
-	private function with_internal_link_health( array $result, array $args ): array {
+	private function with_internal_link_health( array $result, array $args, InternalLinkAuditWindow $window ): array {
 		$thresholds = $result['thresholds'] ?? InternalLinkAuditQuery::thresholds( $args );
-		$queue      = $this->internal_link_action_queue( $args, $thresholds );
+		$queue      = $this->internal_link_action_queue( $args, $thresholds, $window );
 		$totals     = null;
 		if ( empty( $result['filtered_by_access'] ) && $this->can_view_global_index_summary() ) {
 			$totals = $this->repo()->internal_link_audit_counts( $args );
@@ -500,16 +502,17 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	/**
 	 * Return a prioritized, bounded action queue.
 	 *
-	 * @param array<string, mixed> $args       Audit args.
-	 * @param array<string, int>   $thresholds Audit thresholds.
+	 * @param array<string, mixed>    $args       Audit args.
+	 * @param array<string, int>      $thresholds Audit thresholds.
+	 * @param InternalLinkAuditWindow $window Current audit windows.
 	 * @return array<string, mixed>
 	 */
-	private function internal_link_action_queue( array $args, array $thresholds ): array {
-		$limit      = max( 1, min( 50, absint( $args['queue_limit'] ?? $args['per_page'] ?? 10 ) ) );
-		$scan_limit = max( $limit, min( 50, $limit * 3 ) );
+	private function internal_link_action_queue( array $args, array $thresholds, InternalLinkAuditWindow $window ): array {
+		$limit      = $window->queue_limit;
+		$scan_limit = $window->scan_limit;
 		$candidates = array_merge(
 			$this->internal_link_target_actions( $args, $scan_limit ),
-			$this->internal_link_content_actions( $args, $thresholds, $scan_limit )
+			$this->internal_link_content_actions( $window, $thresholds )
 		);
 		$candidates = array_values( $candidates );
 		$total      = count( $candidates );
@@ -609,28 +612,17 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	/**
 	 * Return action candidates for content-level internal-link health flags.
 	 *
-	 * @param array<string, mixed> $args       Audit args.
-	 * @param array<string, int>   $thresholds Audit thresholds.
-	 * @param int                  $scan_limit Candidate scan limit.
+	 * @param InternalLinkAuditWindow $window     Current audit windows.
+	 * @param array<string, int>      $thresholds Audit thresholds.
 	 * @return list<array<string, mixed>>
 	 */
-	private function internal_link_content_actions( array $args, array $thresholds, int $scan_limit ): array {
-		$result  = $this->repo()->internal_link_audit(
-			array_merge(
-				$args,
-				$thresholds,
-				array(
-					'state'    => 'needs_review',
-					'page'     => 1,
-					'per_page' => $scan_limit,
-				)
-			),
-			false
-		);
+	private function internal_link_content_actions( InternalLinkAuditWindow $window, array $thresholds ): array {
 		$policy  = $this->internal_link_policy()->active();
 		$actions = array();
+		$items   = $window->candidates();
+		$this->prime_post_caches( $items, 'id' );
 
-		foreach ( (array) ( $result['items'] ?? array() ) as $item ) {
+		foreach ( $items as $item ) {
 			if ( ! is_array( $item ) || ! $this->can_read_post( (int) ( $item['post_id'] ?? $item['id'] ?? 0 ) ) || ! $this->internal_link_policy()->allows_item( $item, $policy ) ) {
 				continue;
 			}

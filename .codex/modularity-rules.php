@@ -71,7 +71,7 @@ return array(
 		),
 		array(
 			'path'      => 'src/Connectors/MCP/IntelligenceIndexAbilities.php',
-			'max_lines' => 2282,
+			'max_lines' => 2274,
 			'owner'     => 'Intelligence',
 			'reason'    => 'Search, link and memory responsibilities are being separated.',
 			'issue'     => '#430',

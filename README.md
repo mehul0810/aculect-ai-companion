@@ -5,29 +5,29 @@
 ![WordPress 6.5+](https://img.shields.io/badge/WordPress-6.5%2B-21759b.svg)
 ![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)
 
-Connect WordPress with AI. Aculect AI Companion helps you manage content, comments, media, and more with your AI assistant.
+**Manage WordPress from the AI assistant you already use.** Aculect AI Companion is a remote Model Context Protocol (MCP) server for WordPress. Connect a compatible assistant, find related articles on your site, review internal link suggestions and save a draft to edit in WordPress.
 
-## Tagline
-
-Connect WordPress with AI.
-
-## Pre-production Notice
-
-Aculect AI Companion is an early release and is not intended for production websites yet. It can create, update, and manage WordPress content through connected AI assistants, so use it on development or staging sites until the integration has been tested for your workflow and approved by the site owner.
+> **Early release:** Use a development or staging site, not a production website. A connected assistant can make real changes within the permissions you grant.
 
 ## Requirements
 
-- WordPress 6.5 or later
-- PHP 8.2 or later
+- WordPress 6.5 or later and PHP 8.2 or later.
+- A site your assistant can reach over HTTPS and an AI app that supports remote MCP connections. Your provider may require a particular account, plan or workspace approval. No Aculect account is required.
 
 ## User Setup
 
-Open `AI Companion > Connect` in WordPress:
+This branch describes the 0.9.0 candidate. The [WordPress.org listing](https://wordpress.org/plugins/aculect-ai-companion/) describes the public release, which may have different features.
 
-1. Copy your connection URL.
-2. Choose ChatGPT, Claude, Grok, or another AI app for the right setup guide.
-3. Paste the URL when prompted by your AI app.
-4. Approve the connection on the screen that appears.
+1. Install and activate the plugin from WordPress.org or upload an installable release ZIP. A source checkout requires a [build](#release-packaging).
+2. Open **Settings > AI Companion > Connect**, select **Copy endpoint** and follow the guide for your app.
+3. Paste the URL into the app's MCP connector settings. In WordPress, check the return URL and requested permissions. Only approve a connection you initiated.
+4. Enable the connector in your conversation and try a read-only request:
+
+> Use Aculect to tell me my site name, WordPress version and active theme. Don't change anything.
+
+Compare the answer with your staging site. If a request fails, check **Diagnostics**, **Connections** and **Abilities** before you change access.
+
+Next, try asking for links to related articles without inserting them. With the relevant tools enabled, review the proposed destinations and anchor text before applying any changes. **Read** requires confirmation for permitted writes. **Write** can allow an authorized action without another prompt. Neither bypasses WordPress permissions.
 
 ## Features
 
@@ -38,7 +38,7 @@ Open `AI Companion > Connect` in WordPress:
 - Upload and list media.
 - View site settings, active plugins, and themes.
 - Inspect Site Editor and Admin Menu intelligence before planning admin-level theme or settings work.
-- Keep internal-link discovery, audit, review, and approved apply flows in assistant-driven MCP workflows instead of a dedicated admin destination.
+- Audit internal links and review suggestions in your assistant before applying approved changes.
 - Read compact MCP resources for capability, site, Site Editor, admin menu, content, brand, workflow, and memory context.
 - Connect and disconnect AI assistants.
 
@@ -78,7 +78,13 @@ Aculect AI Companion keeps the primary setup surface focused on:
 - Cursor remote MCP servers.
 - Standards-compatible remote MCP clients.
 
-Your AI tool must be able to reach your WordPress site over HTTPS to connect.
+### Integration notes
+
+- **ChatGPT and Cursor:** If the available tools look outdated after an update or policy change, refresh the app's actions in ChatGPT or reconnect the MCP server in Cursor. Check **Abilities** before expanding access.
+- **Claude API:** Follow [Anthropic's MCP connector guide](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector) for the current header and `mcp_toolset` format. The API connector is not eligible for Zero Data Retention. Check your data policy before enabling it.
+- **Other clients:** Use the URL in **Connect**. Check the return URL in WordPress before approval. A familiar client name or callback does not verify the client's identity. Client-side tool filters can reduce the number of tools shown but never replace WordPress permissions.
+
+For provider setup and troubleshooting, see the [provider registry](src/Connectors/Providers/README.md) and the guides for [ChatGPT](src/Connectors/Providers/ChatGPT/Provider.php), [Claude](src/Connectors/Providers/Claude/Provider.php) and [Cursor](src/Connectors/Providers/Cursor/Provider.php).
 
 ### MCP Apps
 
@@ -160,6 +166,8 @@ Aculect AI Companion implements a remote MCP interface secured by OAuth-style au
 
 ### Release Packaging
 
+To build a development checkout, use the Node version in `.nvmrc` and run `composer install`, `npm ci` and `npm run build` from the repository root. See the [local checks and packaging instructions](TESTING.md) before preparing a ZIP.
+
 Production ZIP files include built assets and Composer dependencies. Development manifests such as `composer.json`, `composer.lock`, and `package.json` stay in the GitHub repository but are excluded from release artifacts with `.distignore`. Generated files under `build/` are not committed to the source repository; GitHub Actions runs `npm run build` before packaging so the release ZIP still ships `build/index.js`, `build/index.asset.php`, and stylesheets required by WordPress.
 
 ### MCP Ability Architecture
@@ -224,7 +232,7 @@ Agent Readiness separates the saved and effective MCP Apps settings from client 
 
 ### WebMCP Progressive Enhancement
 
-On logged-out, published, non-password-protected pages, Aculect registers one read-only WebMCP tool when the browser exposes `document.modelContext`. `aculect_get_page_context` returns a bounded summary of visible main-page content and, only when requested, up to four same-origin links. URLs exclude query strings and fragments, output is marked read-only and untrusted, and the result is capped at 1,500 characters.
+On logged-out, published, non-password-protected pages, Aculect registers one read-only WebMCP tool when the browser exposes `document.modelContext`. `aculect_get_page_context` can return the page URL, title, language, meta description, a bounded summary of visible main-page content and, only when requested, up to four same-origin links. URLs exclude query strings and fragments, output is marked read-only and untrusted, and the result is capped at 1,500 characters.
 
 WebMCP complements the authenticated remote MCP endpoint; it does not mirror the backend ability catalog or bypass OAuth, WordPress capabilities, role policy, confirmation, or activity logging. Browsers without WebMCP support receive no tool and keep normal page behavior. Registration is deduplicated across repeated script execution, stopped while hidden or leaving the page, and restored on return. Finite readiness checks handle late API availability; cancelled and stale calls cannot return page context. Hidden, form and editable content is excluded. Sites can disable this experimental progressive enhancement with the `aculect_ai_companion_webmcp_enabled` filter. Agent Readiness distinguishes configuration and script observation from native browser proof. See the [public WebMCP contract and validation commands](docs/webmcp-public.md).
 

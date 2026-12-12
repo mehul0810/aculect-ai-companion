@@ -28,7 +28,7 @@ msgstr ""
 
 #. Description of the plugin
 #: aculect-ai-companion.php
-msgid "Connect WordPress with AI. Aculect AI Companion helps you manage content, comments, media, and more with your AI assistant."
+msgid "Connect ChatGPT or Claude to WordPress via MCP. Draft posts, review internal links, and control what each assistant can change."
 msgstr ""
 
 #. Author of the plugin

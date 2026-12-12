@@ -55,8 +55,6 @@ final class ReleaseMetadataTest extends TestCase {
 			self::assertMatchesRegularExpression( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $entry['date'] ?? '' ) );
 		}
 		self::assertStringContainsString( '= ' . $release_version . ' =', $readme );
-		self::assertStringContainsString( '8. Changelog tab with the current ' . $release_version . ' release notes.', $readme );
-		self::assertStringNotContainsString( '8. Changelog tab with the current 0.7.0 release notes.', $readme );
 		foreach ( array( 'New', 'Improved', 'Fixed', 'Reliability' ) as $category ) {
 			self::assertArrayHasKey( $category, $log[ $release_version ] );
 			self::assertIsArray( $log[ $release_version ][ $category ] );
@@ -81,6 +79,29 @@ final class ReleaseMetadataTest extends TestCase {
 		self::assertStringContainsString( 'Never imply that a planned date or candidate metadata means production was released.', $governance );
 		self::assertStringContainsString( 'Cloudflare Bot Fight Mode and edge-metadata behavior must be tested by the owner with a beta', $governance );
 		self::assertStringContainsString( 'Candidate package metadata may target `0.9.0`', $governance );
+	}
+
+	public function test_directory_description_and_screenshots_match_plugin_assets(): void {
+		$root   = dirname( __DIR__, 3 );
+		$readme = $this->file_contents( $root . '/readme.txt' );
+		$plugin = $this->file_contents( $root . '/aculect-ai-companion.php' );
+		$pot    = $this->file_contents( $root . '/languages/aculect-ai-companion.pot' );
+
+		self::assertSame( 1, preg_match( '/^License URI:[^\r\n]+\R\R([^\r\n]+)\R\R== Description ==/m', $readme, $description ) );
+		self::assertLessThanOrEqual( 150, strlen( $description[1] ) );
+		self::assertSame( $this->header( $plugin, 'Description' ), $description[1] );
+		self::assertStringContainsString( 'msgid "' . $description[1] . '"', $pot );
+
+		self::assertSame( 1, preg_match( '/^== Screenshots ==\R(.*?)^== /ms', $readme, $section ) );
+		$captions = explode( "\n", trim( $section[1] ) );
+		self::assertCount( count( $captions ), glob( $root . '/.wordpress-org/screenshot-*.png' ) ?: array() );
+		foreach ( $captions as $index => $caption ) {
+			$number = $index + 1;
+			self::assertStringStartsWith( $number . '. ', $caption );
+			self::assertFileExists( $root . '/.wordpress-org/screenshot-' . $number . '.png' );
+		}
+		self::assertStringContainsString( '8. Browse release notes by version in Changelog.', $section[1] );
+		self::assertDoesNotMatchRegularExpression( '/\b\d+\.\d+\.\d+\b/', $section[1] );
 	}
 
 	public function test_prerelease_workflow_builds_published_prereleases_only(): void {

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Aculect AI Companion
  * Plugin URI: https://aculect.com
- * Description: Connect WordPress with AI. Aculect AI Companion helps you manage content, comments, media, and more with your AI assistant.
+ * Description: Connect ChatGPT or Claude to WordPress via MCP. Draft posts, review internal links, and control what each assistant can change.
  * Version: 0.9.0
  * Requires at least: 6.5
  * Requires PHP: 8.2

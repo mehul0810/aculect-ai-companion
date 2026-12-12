@@ -178,6 +178,8 @@ Clients that support MCP resources can use `resources/list` and `resources/read`
 
 For `intelligence_site_get_context`, `intelligence_content_get_context`, and `intelligence_developer_get_context`, omit `context` or use `"full"` for the original operations manifest. Pass `{"context":"compact"}` for a smaller response. The equivalent resource URIs are `aculect://site/summary?context=compact` and `aculect://content/model?context=compact`.
 
+When you need site context plus content or developer context, call `intelligence_site_get_context` once with `{"context":"compact","include":"content_and_developer"}`. Use `"include":"content"` or `"include":"developer"` for just one extra section. The usual site result gains the requested `content` or `developer` sections. Read shared fields (including operations, guidance, runtime and learning protocol) from the top level. Omitting `include` keeps the original response. This option does not run arbitrary tools or change permissions.
+
 Compact mode keeps the policy, description and non-operation context. Each operation group lists available tool names in `read` and `write` and maps unavailable names to reasons in `blocked`. Availability is specific to this request. A listed write still requires all normal checks and confirmation. Use full context when you need per-tool metadata such as required scopes.
 
 ### Indexed retrieval

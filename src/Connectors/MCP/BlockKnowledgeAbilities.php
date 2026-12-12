@@ -32,27 +32,11 @@ final class BlockKnowledgeAbilities extends AbstractAbilityService {
 		$page     = max( 1, (int) ( $args['page'] ?? 1 ) );
 		$per_page = max( 1, min( self::MAX_PER_PAGE, (int) ( $args['per_page'] ?? self::DEFAULT_PER_PAGE ) ) );
 		$context  = $this->collection_context( $args );
-		$items    = array_values(
-			array_filter(
-				array_map(
-					fn( object $block ): array => $this->map_block( $block, 'full' === $context ),
-					$this->registered_blocks()
-				),
-				fn( array $block ): bool => $this->block_matches_filters( $block, $args )
-			)
-		);
-
-		usort(
-			$items,
-			static fn( array $a, array $b ): int => strcmp( (string) $a['name'], (string) $b['name'] )
-		);
-
-		$total = count( $items );
-		$items = array_slice( $items, ( $page - 1 ) * $per_page, $per_page );
+		$results  = $this->block_inventory( 'full' === $context )->page( $args, $page, $per_page );
 
 		return array(
-			'items'            => $items,
-			'total'            => $total,
+			'items'            => $results['items'],
+			'total'            => $results['total'],
 			'page'             => $page,
 			'per_page'         => $per_page,
 			'context'          => $context,
@@ -637,48 +621,31 @@ final class BlockKnowledgeAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Check whether block metadata matches list filters.
+	 * Reuse one compact mapping for the overview and all family pages.
 	 *
-	 * @param array<string, mixed> $block Block item.
-	 * @param array<string, mixed> $args  Tool arguments.
+	 * @return array<string, mixed>
 	 */
-	private function block_matches_filters( array $block, array $args ): bool {
-		$namespace = sanitize_key( (string) ( $args['namespace'] ?? '' ) );
-		if ( '' !== $namespace && ! str_starts_with( (string) $block['name'], $namespace . '/' ) ) {
-			return false;
+	public function block_summary(): array {
+		if ( ! $this->has_block_registry() ) {
+			return array(
+				'total'     => 0,
+				'available' => false,
+				'items'     => array(),
+			);
 		}
 
-		$category = sanitize_key( (string) ( $args['category'] ?? '' ) );
-		if ( '' !== $category && $category !== $block['category'] ) {
-			return false;
-		}
+		return $this->block_inventory( false )->summary();
+	}
 
-		if ( array_key_exists( 'inserter', $args ) && (bool) $args['inserter'] !== (bool) $block['supports_inserter'] ) {
-			return false;
-		}
-
-		$purpose = sanitize_key( (string) ( $args['purpose'] ?? $args['family'] ?? '' ) );
-		if ( '' !== $purpose && ! in_array( $purpose, (array) $block['families'], true ) ) {
-			return false;
-		}
-
-		$search = strtolower( $this->clean_text( (string) ( $args['search'] ?? '' ) ) );
-		if ( '' === $search ) {
-			return true;
-		}
-
-		$haystack = strtolower(
-			implode(
-				' ',
-				array_merge(
-					array( $block['name'], $block['title'], $block['description'], $block['guidance'] ),
-					(array) $block['keywords'],
-					(array) $block['best_for']
-				)
-			)
+	/**
+	 * Build a snapshot for one read only. Registrations can change between calls.
+	 *
+	 * @param bool $full Whether to map full block details.
+	 */
+	private function block_inventory( bool $full ): BlockInventory {
+		return new BlockInventory(
+			array_map( fn( object $block ): array => $this->map_block( $block, $full ), $this->registered_blocks() )
 		);
-
-		return str_contains( $haystack, $search );
 	}
 
 	/**

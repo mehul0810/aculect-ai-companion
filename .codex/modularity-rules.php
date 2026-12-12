@@ -47,7 +47,7 @@ return array(
 		),
 		array(
 			'path'      => 'tests/bootstrap.php',
-			'max_lines' => 2755,
+			'max_lines' => 2700,
 			'owner'     => 'Test infrastructure',
 			'reason'    => 'Legacy WordPress-light stubs; move domain fixtures into Support.',
 			'issue'     => '#430',
@@ -111,7 +111,7 @@ return array(
 		),
 		array(
 			'path'      => 'src/Connectors/MCP/BlockKnowledgeAbilities.php',
-			'max_lines' => 1412,
+			'max_lines' => 1356,
 			'owner'     => 'MCP',
 			'reason'    => 'Block validation and discovery should be distinct services.',
 			'issue'     => '#430',

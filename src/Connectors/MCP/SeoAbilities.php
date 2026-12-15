@@ -22,7 +22,7 @@ final class SeoAbilities extends AbstractAbilityService {
 			return $this->error( 'not_found', 'Content item not found.' );
 		}
 
-		if ( ! current_user_can( 'read_post', $post_id ) ) {
+		if ( ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 			return $this->error( 'inaccessible_content', 'You do not have permission to read SEO metadata for this content item.' );
 		}
 
@@ -95,9 +95,9 @@ final class SeoAbilities extends AbstractAbilityService {
 					'type' => $post->post_type,
 					'id'   => $post_id,
 				),
-				$this->seo_payload_changes( $post_id, $payload, current_user_can( 'read_post', $post_id ) ),
+				$this->seo_payload_changes( $post_id, $payload, ContentIntelligenceAccess::can_read_content( $post ) ),
 				array(),
-				$this->seo_payload_diff( $post_id, $field_payload, $adapter, current_user_can( 'read_post', $post_id ) )
+				$this->seo_payload_diff( $post_id, $field_payload, $adapter, ContentIntelligenceAccess::can_read_content( $post ) )
 			);
 		}
 

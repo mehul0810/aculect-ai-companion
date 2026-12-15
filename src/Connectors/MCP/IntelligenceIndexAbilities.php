@@ -147,7 +147,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return list<array<string, mixed>>
 	 */
 	private function degraded_live_items( array $args ): array {
-		if ( ! function_exists( 'get_posts' ) ) {
+		if ( ! function_exists( 'get_posts' ) || ! current_user_can( 'edit_posts' ) ) {
 			return array();
 		}
 
@@ -156,6 +156,10 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 		$status    = sanitize_key( (string) ( $args['status'] ?? '' ) );
 		$max_words = absint( $args['max_word_count'] ?? 0 );
 
+		if ( '' !== $post_type && ! ContentIntelligenceAccess::viewable_type( $post_type ) ) {
+			return array();
+		}
+
 		$posts = get_posts(
 			array(
 				's'                      => sanitize_text_field( (string) ( $args['query'] ?? '' ) ),
@@ -163,6 +167,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 				'post_status'            => '' === $status ? array( 'publish', 'future', 'draft', 'pending', 'private' ) : $status,
 				'posts_per_page'         => $per_page,
 				'perm'                   => 'readable',
+				'suppress_filters'       => false,
 				'no_found_rows'          => true,
 				'update_post_meta_cache' => false,
 				'update_post_term_cache' => false,
@@ -181,7 +186,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 				continue;
 			}
 
-			$text  = wp_strip_all_tags( (string) $post->post_content );
+			$text  = wp_strip_all_tags( ContentIntelligenceAccess::rendered_content( $post ) );
 			$words = str_word_count( $text );
 			if ( $max_words > 0 && $words > $max_words ) {
 				continue;
@@ -194,7 +199,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 				'title'        => (string) get_the_title( $post ),
 				'slug'         => (string) $post->post_name,
 				'permalink'    => (string) get_permalink( $post ),
-				'excerpt'      => wp_strip_all_tags( (string) $post->post_excerpt ),
+				'excerpt'      => wp_trim_words( $text, 45 ),
 				'summary'      => wp_trim_words( $text, 45 ),
 				'word_count'   => $words,
 				'content_hash' => '',
@@ -1508,8 +1513,8 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function refresh_batch( array $args ): array {
-		if ( function_exists( 'current_user_can' ) && ! current_user_can( 'edit_posts' ) ) {
-			return $this->error_response( 'forbidden', 'You do not have permission to refresh the content intelligence index.' );
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return $this->error_response( 'forbidden', 'Only administrators can manage the shared content intelligence index.' );
 		}
 
 		if ( $this->is_dry_run( $args ) ) {
@@ -1548,6 +1553,10 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function batch_status( array $args ): array {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return $this->error_response( 'forbidden', 'Only administrators can inspect shared content index jobs.' );
+		}
+
 		$key = sanitize_text_field( (string) ( $args['job_key'] ?? '' ) );
 		if ( '' === $key ) {
 			return $this->error_response( 'invalid_job_key', 'Provide a job_key returned by content_index_refresh_batch.' );
@@ -1560,8 +1569,8 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 
 		return array(
 			'status' => 'success',
-			'job'    => $this->public_job_for_current_user( $job ),
-			'index'  => $this->job_index_summary( $job ),
+			'job'    => $job,
+			'index'  => $this->repo()->summary(),
 		);
 	}
 
@@ -1680,7 +1689,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 		return array(
 			'id'       => 'wp-post:' . $post_id,
 			'title'    => $this->canonical_post_title( $post, $indexed ),
-			'text'     => $this->canonical_text( (string) $post->post_content ),
+			'text'     => $this->canonical_text( ContentIntelligenceAccess::rendered_content( $post ) ),
 			'url'      => $this->canonical_post_url( $post, $indexed ),
 			'metadata' => $this->canonical_metadata(
 				array(
@@ -2400,7 +2409,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @param int $post_id Post ID.
 	 */
 	private function can_read_post( int $post_id ): bool {
-		return $post_id > 0 && ( ! function_exists( 'current_user_can' ) || current_user_can( 'read_post', $post_id ) );
+		return ContentIntelligenceAccess::can_read( $post_id );
 	}
 
 	/**
@@ -2438,44 +2447,6 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 */
 	private function can_view_global_index_summary(): bool {
 		return ! function_exists( 'current_user_can' ) || current_user_can( 'manage_options' );
-	}
-
-	/**
-	 * Return a batch job payload safe for the current connection.
-	 *
-	 * @param array<string, mixed> $job Stored job row.
-	 * @return array<string, mixed>
-	 */
-	private function public_job_for_current_user( array $job ): array {
-		if ( $this->can_view_global_index_summary() ) {
-			return $job;
-		}
-
-		$job['args'] = array_diff_key( (array) ( $job['args'] ?? array() ), array( 'ids' => true ) );
-		$result      = (array) ( $job['result'] ?? array() );
-		unset( $result['indexed_ids'], $result['summary'] );
-		$job['result'] = $result;
-
-		return $job;
-	}
-
-	/**
-	 * Return a permission-safe index summary for a batch job.
-	 *
-	 * @param array<string, mixed> $job Stored job row.
-	 * @return array<string, mixed>
-	 */
-	private function job_index_summary( array $job ): array {
-		if ( $this->can_view_global_index_summary() ) {
-			return $this->repo()->summary();
-		}
-
-		return array(
-			'filtered_by_access'  => true,
-			'job_total_items'     => (int) ( $job['total_items'] ?? 0 ),
-			'job_processed_items' => (int) ( $job['processed_items'] ?? 0 ),
-			'job_error_count'     => (int) ( $job['error_count'] ?? 0 ),
-		);
 	}
 
 	/**

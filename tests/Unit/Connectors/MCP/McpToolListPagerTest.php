@@ -22,8 +22,8 @@ require_once dirname( __DIR__, 3 ) . '/fixtures/wordpress-abilities-stubs.php';
  */
 final class McpToolListPagerTest extends TestCase {
 
-	private const FIXTURE_FINGERPRINT = '1139bf7f3577957c58d973f0d8c377999746b53982286b6b94d6d9113c45814f';
-	private const FIXTURE_CURSOR      = 'eyJ2IjoyLCJvIjo2MCwiZnAiOiIxMTM5YmY3ZjM1Nzc5NTdjNThkOTczZjBkOGMzNzc5OTk3NDZiNTM5ODIyODZiNmI5NGQ2ZDkxMTNjNDU4MTRmIn0=';
+	private const FIXTURE_FINGERPRINT = 'a1225ed4990e80f75fdabb38c52e9d322a3a3938d69ef053c2064f8bb746c063';
+	private const FIXTURE_CURSOR      = 'eyJ2IjoyLCJvIjo2MCwiZnAiOiJhMTIyNWVkNDk5MGU4MGY3NWZkYWJiMzhjNTJlOWQzMjJhM2EzOTM4ZDY5ZWYwNTNjMjA2NGY4YmI3NDZjMDYzIn0=';
 
 	protected function setUp(): void {
 		parent::setUp();

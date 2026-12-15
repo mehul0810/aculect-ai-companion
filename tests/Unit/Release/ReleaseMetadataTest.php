@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
  * Verifies release metadata stays synchronized across package surfaces.
  */
 final class ReleaseMetadataTest extends TestCase {
-	private const EXPECTED_VERSION = '0.8.3';
+	private const EXPECTED_VERSION = '0.8.4';
 
 	public function test_release_metadata_is_synchronized_for_current_version(): void {
 		$root       = dirname( __DIR__, 3 );
@@ -45,7 +45,7 @@ final class ReleaseMetadataTest extends TestCase {
 		$release_version = preg_replace( '/-(?:alpha|beta|rc)\.\d+$/', '', (string) ( $package['version'] ?? '' ) );
 		self::assertSame( self::EXPECTED_VERSION, $release_version );
 		self::assertArrayHasKey( $release_version, $log );
-		self::assertSame( '2026-10-12', $log[ $release_version ]['date'] ?? '' );
+		self::assertSame( '2026-12-15', $log[ $release_version ]['date'] ?? '' );
 		foreach ( $log as $version => $entry ) {
 			self::assertIsString( $version );
 			self::assertIsArray( $entry );
@@ -62,7 +62,7 @@ final class ReleaseMetadataTest extends TestCase {
 				self::assertStringContainsString( '* ' . $note, $readme );
 			}
 		}
-		self::assertStringContainsString( '= ' . self::EXPECTED_VERSION . " =\n\nHardens OAuth consent identity for new and existing registrations while preserving documented provider callbacks and standards-compatible generic clients.", $readme );
+		self::assertStringContainsString( '= ' . self::EXPECTED_VERSION . " =\n\nSecurity maintenance update.", $readme );
 		self::assertStringContainsString( "= 0.8.0 =\n\nExisting OAuth clients are issuer-bound in resumable batches.", $readme );
 		self::assertStringContainsString( 'Registration and credential issuance stay unavailable until verified.', $readme );
 		self::assertStringContainsString( 'Changing the external site URL does not rebind credentials and may require reconnecting assistants.', $readme );

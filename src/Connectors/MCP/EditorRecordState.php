@@ -33,6 +33,9 @@ final class EditorRecordState extends AbstractAbilityService {
 		if ( ! $post instanceof \WP_Post || ! in_array( $post->post_type, self::TYPES, true ) || ! in_array( $post->post_status, array( 'publish', 'draft' ), true ) || strlen( $post->post_content ) > self::MAX_BYTES || strlen( $post->post_title ) > 1000 || strlen( $post->post_excerpt ) > self::MAX_BYTES ) {
 			return $this->error( 'unsupported_editor_record', 'An existing bounded database template, template part, navigation or global-styles record is required.' );
 		}
+		if ( ! ContentIntelligenceAccess::passes_visibility( $post ) ) {
+			return $this->error( 'forbidden', 'This Site Editor record is not available for inspection.' );
+		}
 		$theme = get_stylesheet();
 		$terms = 'wp_navigation' === $post->post_type ? array() : wp_get_object_terms(
 			$id,

@@ -310,10 +310,13 @@ final class WordPressAbilitiesRegistrar {
 				return current_user_can( 'edit_theme_options' );
 			}
 
-			if ( 'plugin.incident.list' === $id || str_starts_with( $id, 'admin_menu.' ) ) {
+			if ( in_array( $id, array( 'plugin.incident.list', 'content_batch.status' ), true ) || str_starts_with( $id, 'admin_menu.' ) ) {
 				return current_user_can( 'manage_options' );
 			}
 
+			if ( in_array( $id, array( 'search', 'fetch' ), true ) || preg_match( '/^content_(?:search|find|audit|internal_link)\./', $id ) ) {
+				return current_user_can( 'read' ) && current_user_can( 'edit_posts' );
+			}
 			return current_user_can( 'read' );
 		};
 	}

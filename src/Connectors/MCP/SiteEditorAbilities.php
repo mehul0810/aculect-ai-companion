@@ -409,6 +409,10 @@ final class SiteEditorAbilities extends AbstractAbilityService {
 			return $this->error( 'not_found', 'No Site Editor template or template part matched that ID or slug.' );
 		}
 
+		if ( ! $this->can_read_template( $template ) ) {
+			return $this->error( 'not_found', 'No readable Site Editor template matched that ID or slug.' );
+		}
+
 		return $this->map_template( $template, true );
 	}
 
@@ -425,7 +429,24 @@ final class SiteEditorAbilities extends AbstractAbilityService {
 
 		$templates = get_block_templates( array(), $this->template_type( $type ) );
 
-		return array_values( array_filter( $templates, 'is_object' ) );
+		return array_values( array_filter( $templates, fn ( mixed $template ): bool => is_object( $template ) && $this->can_read_template( $template ) ) );
+	}
+
+	/**
+	 * Database-backed templates also require access to the underlying record.
+	 *
+	 * @param object $template WordPress template.
+	 */
+	private function can_read_template( object $template ): bool {
+		$id = absint( $template->wp_id ?? 0 );
+		if ( 0 === $id ) {
+			return true;
+		}
+
+		$post = get_post( $id );
+
+		return $post instanceof \WP_Post && in_array( $post->post_type, array( self::TEMPLATE_TYPE_TEMPLATE, self::TEMPLATE_TYPE_PART ), true )
+			&& ContentIntelligenceAccess::can_read_editorial_record( $post );
 	}
 
 	/**
@@ -548,7 +569,7 @@ final class SiteEditorAbilities extends AbstractAbilityService {
 
 		$items = array();
 		foreach ( $posts as $post ) {
-			if ( ! $post instanceof \WP_Post || ! current_user_can( 'read_post', (int) $post->ID ) ) {
+			if ( ! $post instanceof \WP_Post || ! ContentIntelligenceAccess::can_read_editorial_record( $post ) ) {
 				continue;
 			}
 

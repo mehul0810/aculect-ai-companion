@@ -1,4 +1,11 @@
 {
+	"0.8.4": {
+		"date": "2026-12-15",
+		"New": [],
+		"Improved": [],
+		"Fixed": ["Hardened access checks for content intelligence."],
+		"Reliability": []
+	},
 	"0.8.3": {
 		"date": "2026-10-12",
 		"New": [],

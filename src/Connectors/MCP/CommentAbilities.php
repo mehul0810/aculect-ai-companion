@@ -61,23 +61,14 @@ final class CommentAbilities extends AbstractAbilityService {
 			$query['search'] = $search;
 		}
 
-		$comments = get_comments( $query );
-		$total    = get_comments(
-			array_merge(
-				$query,
-				array(
-					'count'  => true,
-					'number' => 0,
-					'offset' => 0,
-				)
-			)
-		);
+		$rows     = get_comments( $query );
+		$comments = is_array( $rows ) ? array_values( array_filter( $rows, fn ( mixed $comment ): bool => $comment instanceof \WP_Comment && $this->can_read_comment( $comment ) ) ) : array();
 
 		$mapper = 'full' === $this->collection_context( $args ) ? 'map_comment' : 'map_comment_compact';
 
 		return array(
-			'items'    => array_map( array( $this, $mapper ), is_array( $comments ) ? $comments : array() ),
-			'total'    => is_numeric( $total ) ? (int) $total : 0,
+			'items'    => array_map( array( $this, $mapper ), $comments ),
+			'total'    => count( $comments ),
 			'page'     => $page,
 			'per_page' => $per_page,
 			'context'  => $this->collection_context( $args ),

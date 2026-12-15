@@ -369,6 +369,7 @@ if ( ! class_exists( 'WP_Post' ) ) {
 		public string $post_title = '';
 		public string $post_content = '';
 		public string $post_excerpt = '';
+		public string $post_password = '';
 		public string $post_name = '';
 		public int $post_author = 0;
 		public int $post_parent = 0;
@@ -376,7 +377,6 @@ if ( ! class_exists( 'WP_Post' ) ) {
 		public string $post_date = '';
 		public string $post_date_gmt = '';
 		public string $post_modified_gmt = '';
-
 		/**
 		 * @param array<string, mixed> $data Post fields.
 		 */
@@ -775,7 +775,7 @@ if ( ! function_exists( 'get_post_type_object' ) ) {
 		return new WP_Post_Type( $post_type );
 	}
 }
-
+require_once __DIR__ . '/fixtures/aculect-content-security.php';
 if ( ! function_exists( 'wp_get_post_terms' ) ) {
 	/**
 	 * Return stored test terms for one post/taxonomy pair.

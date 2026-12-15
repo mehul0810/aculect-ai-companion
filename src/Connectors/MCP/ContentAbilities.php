@@ -61,7 +61,7 @@ final class ContentAbilities extends AbstractAbilityService {
 				'post_status'    => $this->statuses_from_args( $args, 'attachment' === $post_type ? array( 'inherit' ) : self::DEFAULT_POST_STATUSES ),
 				'posts_per_page' => $per_page,
 				'paged'          => $page,
-				'no_found_rows'  => false,
+				'no_found_rows'  => true,
 				'perm'           => 'readable',
 			)
 		);
@@ -69,7 +69,7 @@ final class ContentAbilities extends AbstractAbilityService {
 		$posts = array_values(
 			array_filter(
 				$query->posts,
-				static fn( $post ): bool => $post instanceof \WP_Post && current_user_can( 'read_post', $post->ID )
+				static fn( $post ): bool => $post instanceof \WP_Post && ContentIntelligenceAccess::can_read_content( $post )
 			)
 		);
 
@@ -82,7 +82,7 @@ final class ContentAbilities extends AbstractAbilityService {
 
 		return array(
 			'items'    => array_map( array( $this, $mapper ), $posts ),
-			'total'    => (int) $query->found_posts,
+			'total'    => count( $posts ),
 			'page'     => $page,
 			'per_page' => $per_page,
 			'context'  => $this->collection_context( $args ),
@@ -102,7 +102,7 @@ final class ContentAbilities extends AbstractAbilityService {
 		}
 
 		$post_type_object = get_post_type_object( $post->post_type );
-		if ( ! $post_type_object instanceof \WP_Post_Type || ! $this->is_supported_post_type( $post_type_object ) || ! current_user_can( 'read_post', $post_id ) ) {
+		if ( ! $post_type_object instanceof \WP_Post_Type || ! $this->is_supported_post_type( $post_type_object ) || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 			return array();
 		}
 
@@ -320,7 +320,7 @@ final class ContentAbilities extends AbstractAbilityService {
 				}
 
 				if ( $this->is_dry_run( $data ) ) {
-					$can_read_before = current_user_can( 'read_post', $post_id );
+					$can_read_before = ContentIntelligenceAccess::can_read_content( $post );
 					return $this->preview_response(
 						'content.update_item',
 						$data,
@@ -345,7 +345,7 @@ final class ContentAbilities extends AbstractAbilityService {
 					return $this->error( 'trash_failed', 'Content item could not be moved to the trash.' );
 				}
 
-				$item             = $this->map_post( $trashed );
+				$item             = ContentIntelligenceAccess::can_read_content( $trashed ) ? $this->map_post( $trashed ) : array( 'id' => $post_id, 'status' => 'trash' );
 				$item['recovery'] = array(
 					'type'    => 'trash',
 					'message' => 'Restore this item from the WordPress trash if the change was unintended.',
@@ -408,7 +408,7 @@ final class ContentAbilities extends AbstractAbilityService {
 				'post_date'     => $post->post_date,
 				'post_date_gmt' => $post->post_date_gmt,
 			);
-			$can_read_before    = current_user_can( 'read_post', $post_id );
+			$can_read_before    = ContentIntelligenceAccess::can_read_content( $post );
 			$changes_from       = $can_read_before ? $from : array();
 			$additional_changes = array_merge(
 				$this->taxonomy_assignment_changes( $taxonomy_assignments, $can_read_before ? $post_id : 0 ),
@@ -458,7 +458,7 @@ final class ContentAbilities extends AbstractAbilityService {
 		}
 
 		$post_type_object = get_post_type_object( $post->post_type );
-		if ( ! $post_type_object instanceof \WP_Post_Type || ! $this->is_supported_post_type( $post_type_object ) || ! current_user_can( 'edit_post', $post_id ) ) {
+		if ( ! $post_type_object instanceof \WP_Post_Type || ! $this->is_supported_post_type( $post_type_object ) || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to update this content item.' );
 		}
 

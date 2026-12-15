@@ -30,7 +30,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			'post_status'    => $this->statuses_from_args( $args, array( 'inherit' ) ),
 			'posts_per_page' => $per_page,
 			'paged'          => $page,
-			'no_found_rows'  => false,
+			'no_found_rows'  => true,
 			'perm'           => 'readable',
 		);
 
@@ -68,14 +68,14 @@ final class MediaAbilities extends AbstractAbilityService {
 		$posts  = array_values(
 			array_filter(
 				$result->posts,
-				static fn( $post ): bool => $post instanceof \WP_Post && current_user_can( 'read_post', $post->ID )
+				static fn( $post ): bool => $post instanceof \WP_Post && ContentIntelligenceAccess::can_read_media( $post )
 			)
 		);
 		$mapper = 'full' === $this->collection_context( $args ) ? 'map_post' : 'map_post_compact';
 
 		return array(
 			'items'    => array_map( array( $this, $mapper ), $posts ),
-			'total'    => (int) $result->found_posts,
+			'total'    => count( $posts ),
 			'page'     => $page,
 			'per_page' => $per_page,
 			'context'  => $this->collection_context( $args ),
@@ -94,7 +94,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			return $this->error( 'not_found', 'Media item not found.' );
 		}
 
-		if ( ! current_user_can( 'read_post', $attachment_id ) ) {
+		if ( ! ContentIntelligenceAccess::can_read_media( $attachment ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to read this media item.' );
 		}
 
@@ -676,7 +676,7 @@ final class MediaAbilities extends AbstractAbilityService {
 						return false;
 					}
 
-					return current_user_can( 'read_post', (int) $post->ID ) && current_user_can( 'edit_post', (int) $post->ID );
+					return ContentIntelligenceAccess::can_read_media( $post );
 				}
 			)
 		);
@@ -719,7 +719,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		);
 
 		foreach ( $posts as $post ) {
-			if ( ! $post instanceof \WP_Post || 'attachment' === $post->post_type || ! current_user_can( 'read_post', (int) $post->ID ) ) {
+			if ( ! $post instanceof \WP_Post || 'attachment' === $post->post_type || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 				continue;
 			}
 
@@ -837,8 +837,8 @@ final class MediaAbilities extends AbstractAbilityService {
 		}
 
 		$parent = get_post( $parent_id );
-		if ( ! $parent instanceof \WP_Post || ! current_user_can( 'read_post', $parent_id ) ) {
-			return array( 'id' => $parent_id );
+		if ( ! $parent instanceof \WP_Post || ! ContentIntelligenceAccess::can_read_content( $parent ) ) {
+			return null;
 		}
 
 		return array(

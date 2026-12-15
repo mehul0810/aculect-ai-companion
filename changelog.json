@@ -3,7 +3,11 @@
 		"date": "2026-12-15",
 		"New": [],
 		"Improved": [],
-		"Fixed": ["Hardened access checks for content intelligence."],
+		"Fixed": [
+			"Hardened access checks for content intelligence.",
+			"Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.",
+			"Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes."
+		],
 		"Reliability": []
 	},
 	"0.8.3": {

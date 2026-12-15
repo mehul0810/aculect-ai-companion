@@ -31,7 +31,7 @@ final class ReleaseMetadataTest extends TestCase {
 		self::assertSame( self::EXPECTED_VERSION, $this->header( $plugin, 'Version' ) );
 		self::assertStringContainsString( "define( 'ACULECT_AI_COMPANION_VERSION', '" . self::EXPECTED_VERSION . "' );", $plugin );
 		self::assertSame( self::EXPECTED_VERSION, $this->header( $readme, 'Stable tag' ) );
-		self::assertSame( '7.1', $this->header( $readme, 'Tested up to' ) );
+		self::assertSame( '7.2', $this->header( $readme, 'Tested up to' ) );
 		self::assertSame( self::EXPECTED_VERSION, (string) ( $package['version'] ?? '' ) );
 		self::assertSame( self::EXPECTED_VERSION, (string) ( $lockfile['version'] ?? '' ) );
 		self::assertSame( self::EXPECTED_VERSION, (string) ( $lockfile['packages']['']['version'] ?? '' ) );

@@ -19,6 +19,7 @@ jobs:
           - "6.9"
           - "7.0"
           - "7.1"
+          - "7.2"
 
     steps:
       - name: Checkout repository
@@ -52,9 +53,13 @@ jobs:
         env:
           WP_VERSION: ${{ matrix.wordpress }}
         run: |
+          core="https://wordpress.org/wordpress-${WP_VERSION}.zip"
+          if [[ "$WP_VERSION" == 7.2 ]]; then
+            core="$(bash bin/wordpress-72.sh)"
+          fi
           cat > .wp-env.json <<JSON
           {
-            "core": "https://wordpress.org/wordpress-${WP_VERSION}.zip",
+            "core": "${core}",
             "port": 8880,
             "testsEnvironment": false,
             "plugins": [],
@@ -66,6 +71,11 @@ jobs:
 
       - name: Start WordPress
         run: wp-env start --update
+
+      - name: Require the requested core version
+        env:
+          WP_VERSION: ${{ matrix.wordpress }}
+        run: wp-env run cli wp eval "if ( get_bloginfo( 'version' ) !== '$WP_VERSION' ) { WP_CLI::error( 'Unexpected core version.' ); }"
 
       - name: Activate plugin
         run: wp-env run cli wp plugin activate aculect-ai-companion

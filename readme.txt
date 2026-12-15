@@ -2,7 +2,7 @@
 Contributors: mehul0810
 Tags: ai, mcp, chatgpt, claude, content
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
 Stable tag: 0.8.4
 License: GPL-2.0-or-later
@@ -290,6 +290,8 @@ Composer dependencies for production releases are installed with:
 = 0.8.4 =
 
 * Hardened access checks for content intelligence.
+* Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.
+* Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes.
 
 = 0.8.3 =
 

@@ -289,6 +289,14 @@ async function verifyLearningSurfaces( page ) {
 		await learningSectionHeading( page, label ).waitFor( {
 			state: 'visible',
 		} );
+		const visiblePanels = page.locator(
+			'[id^="aculect-learning-panel-"]:visible'
+		);
+		if ( ( await visiblePanels.count() ) !== 1 ) {
+			throw new Error(
+				`Expected only the ${ label } panel to be visible.`
+			);
+		}
 
 		const selected = await button.getAttribute( 'aria-selected' );
 		if ( selected !== 'true' ) {

@@ -64,6 +64,10 @@
 	display: grid;
 	gap: 12px;
 	min-width: 0;
+
+	&[hidden] {
+		display: none;
+	}
 }
 
 .aculect-ai-companion-learning-section-heading {

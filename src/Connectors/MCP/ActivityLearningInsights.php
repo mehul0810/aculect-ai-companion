@@ -29,7 +29,10 @@ final class ActivityLearningInsights {
 
 		$user_id = get_current_user_id();
 		if ( $user_id <= 0 || ! current_user_can( 'read' ) ) {
-			return array( 'status' => 'error', 'error' => 'forbidden' );
+			return array(
+				'status' => 'error',
+				'error'  => 'forbidden',
+			);
 		}
 
 		if ( ! isset( $wpdb ) || ! is_object( $wpdb ) || ! method_exists( $wpdb, 'get_results' ) ) {

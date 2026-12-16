@@ -345,7 +345,10 @@ final class ContentAbilities extends AbstractAbilityService {
 					return $this->error( 'trash_failed', 'Content item could not be moved to the trash.' );
 				}
 
-				$item             = ContentIntelligenceAccess::can_read_content( $trashed ) ? $this->map_post( $trashed ) : array( 'id' => $post_id, 'status' => 'trash' );
+				$item             = ContentIntelligenceAccess::can_read_content( $trashed ) ? $this->map_post( $trashed ) : array(
+					'id'     => $post_id,
+					'status' => 'trash',
+				);
 				$item['recovery'] = array(
 					'type'    => 'trash',
 					'message' => 'Restore this item from the WordPress trash if the change was unintended.',

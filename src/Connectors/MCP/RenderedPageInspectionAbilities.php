@@ -23,7 +23,7 @@ final class RenderedPageInspectionAbilities extends AbstractAbilityService {
 			return $this->error( 'invalid_post_id', 'Provide a positive content item ID.' );
 		}
 		$post = get_post( $id );
-		if ( ! $post instanceof \WP_Post || ! current_user_can( 'read_post', $id ) || ! is_post_publicly_viewable( $post ) || '' !== $post->post_password ) {
+		if ( ! $post instanceof \WP_Post || ! current_user_can( 'read_post', $id ) || ! is_post_publicly_viewable( $post ) || '' !== $post->post_password || ! ContentIntelligenceAccess::passes_visibility( $post ) ) {
 			return $this->error( 'unavailable', 'Only readable, public, non-password-protected content can be inspected.' );
 		}
 		$url = get_permalink( $post );

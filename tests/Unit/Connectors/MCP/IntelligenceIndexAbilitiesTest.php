@@ -227,8 +227,8 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		self::assertSame( 'forbidden', $result['error'] );
 	}
 
-	public function test_refresh_batch_requires_draft_capability_before_persisting_queued_work(): void {
-		$GLOBALS['aculect_ai_companion_test_denied_caps'] = array( 'edit_posts' );
+	public function test_refresh_batch_requires_admin_capability_before_persisting_queued_work(): void {
+		$GLOBALS['aculect_ai_companion_test_denied_caps'] = array( 'manage_options' );
 
 		$result = ( new IntelligenceIndexAbilities() )->refresh_batch(
 			array(
@@ -576,6 +576,14 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		);
 		$GLOBALS['aculect_ai_companion_test_post_meta'][101]['rank_math_focus_keyword'] = 'link strategy';
 		$GLOBALS['aculect_ai_companion_test_post_meta'][202]['rank_math_focus_keyword'] = 'link strategy';
+		foreach ( array( 202, 303 ) as $id ) {
+			$GLOBALS['aculect_ai_companion_test_posts'][ $id ] = new \WP_Post(
+				array(
+					'ID'          => $id,
+					'post_status' => 'publish',
+				)
+			);
+		}
 		$this->wpdb->rows['content-101']    = $this->indexedContentRow(
 			101,
 			'Source Guide',

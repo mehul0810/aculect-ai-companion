@@ -2,9 +2,9 @@
 Contributors: mehul0810
 Tags: ai, mcp, chatgpt, claude, content
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.8.3
+Stable tag: 0.8.4
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -258,7 +258,7 @@ Please report security bugs found in the source code of the Aculect AI Companion
 5. Activity tab showing sanitized MCP activity across writes, reads, workflows, blocked calls, and batch jobs.
 6. Learning tab for reviewing assistant feedback and durable Aculect Intelligence suggestions.
 7. Diagnostics tab for checking endpoint, OAuth, MCP, and environment readiness.
-8. Changelog tab with the current 0.8.3 release notes.
+8. Changelog tab showing release notes by version.
 
 == Development ==
 
@@ -286,6 +286,14 @@ Composer dependencies for production releases are installed with:
 `composer install --no-dev --prefer-dist --optimize-autoloader`
 
 == Changelog ==
+
+= 0.8.4 =
+
+* Hardened access checks for content intelligence, media, comments and SEO metadata.
+* Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.
+* Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes.
+* Fixed the Learning tab so only the selected panel appears.
+* Updated the bundled JWT library to 5.6.2 and phpseclib to 3.0.59.
 
 = 0.8.3 =
 
@@ -498,6 +506,10 @@ Composer dependencies for production releases are installed with:
 * Added clearer privacy notes and extra safety checks for testing.
 
 == Upgrade Notice ==
+
+= 0.8.4 =
+
+Security maintenance update.
 
 = 0.8.3 =
 

@@ -30,7 +30,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			'post_status'    => $this->statuses_from_args( $args, array( 'inherit' ) ),
 			'posts_per_page' => $per_page,
 			'paged'          => $page,
-			'no_found_rows'  => false,
+			'no_found_rows'  => true,
 			'perm'           => 'readable',
 		);
 
@@ -68,14 +68,14 @@ final class MediaAbilities extends AbstractAbilityService {
 		$posts  = array_values(
 			array_filter(
 				$result->posts,
-				static fn( $post ): bool => $post instanceof \WP_Post && current_user_can( 'read_post', $post->ID )
+				static fn( $post ): bool => $post instanceof \WP_Post && ContentIntelligenceAccess::can_read_media( $post )
 			)
 		);
 		$mapper = 'full' === $this->collection_context( $args ) ? 'map_post' : 'map_post_compact';
 
 		return array(
 			'items'    => array_map( array( $this, $mapper ), $posts ),
-			'total'    => (int) $result->found_posts,
+			'total'    => count( $posts ),
 			'page'     => $page,
 			'per_page' => $per_page,
 			'context'  => $this->collection_context( $args ),
@@ -94,7 +94,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			return $this->error( 'not_found', 'Media item not found.' );
 		}
 
-		if ( ! current_user_can( 'read_post', $attachment_id ) ) {
+		if ( ! ContentIntelligenceAccess::can_read_media( $attachment ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to read this media item.' );
 		}
 
@@ -207,22 +207,10 @@ final class MediaAbilities extends AbstractAbilityService {
 			$update['post_name'] = sanitize_title( (string) $data['slug'] );
 		}
 		if ( array_key_exists( 'post_id', $data ) ) {
-			$post_parent = absint( $data['post_id'] );
-			if ( $post_parent > 0 ) {
-				$parent = get_post( $post_parent );
-				if ( ! $parent instanceof \WP_Post || ! current_user_can( 'edit_post', $post_parent ) ) {
-					return $this->error( 'invalid_parent', 'Attachment parent post was not found or cannot be edited.' );
-				}
-			}
-
-			$update['post_parent'] = $post_parent;
+			$update['post_parent'] = absint( $data['post_id'] );
 		}
 
-		$alt_text = null;
-		if ( array_key_exists( 'alt_text', $data ) ) {
-			$alt_text = sanitize_text_field( (string) $data['alt_text'] );
-		}
-
+		$alt_text = array_key_exists( 'alt_text', $data ) ? sanitize_text_field( (string) $data['alt_text'] ) : null;
 		if ( $this->is_dry_run( $data ) ) {
 			return $this->preview_response(
 				'media.update_item',
@@ -253,7 +241,18 @@ final class MediaAbilities extends AbstractAbilityService {
 			update_post_meta( $attachment_id, '_wp_attachment_image_alt', $alt_text );
 		}
 
-		return $this->get_media( $attachment_id );
+		return $this->saved_media( $attachment_id );
+	}
+
+	/**
+	 * A completed write must not become retryable if a hook changed visibility.
+	 *
+	 * @param int $attachment_id Saved attachment ID.
+	 * @return array<string, mixed>
+	 */
+	private function saved_media( int $attachment_id ): array {
+		$media = $this->get_media( $attachment_id );
+		return isset( $media['error'] ) ? array( 'id' => $attachment_id ) : $media;
 	}
 
 	/**
@@ -341,7 +340,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			wp_update_attachment_metadata( $attachment_id, $rename['metadata'] );
 		}
 
-		return $this->get_media( $attachment_id );
+		return $this->saved_media( $attachment_id );
 	}
 
 	/**
@@ -351,7 +350,7 @@ final class MediaAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function upload_media( array $data ): array {
-		if ( ! current_user_can( 'upload_files' ) ) {
+		if ( ! current_user_can( 'upload_files' ) || ! ContentIntelligenceAccess::can_use_media_parent( absint( $data['post_id'] ?? 0 ) ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to upload media.' );
 		}
 
@@ -394,14 +393,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		 *
 		 * @var array{tmp: string} $download
 		 */
-		$tmp            = $download['tmp'];
-		$download_error = $guard->validate_downloaded_file( $tmp, $filename );
-		if ( null !== $download_error ) {
-			wp_delete_file( $tmp );
-			return $this->error( $download_error['code'], $download_error['message'] );
-		}
-
-		return $this->sideload_validated_file( $tmp, $filename, $data );
+		return $this->sideload_validated_file( $download['tmp'], $filename, $data );
 	}
 
 	/**
@@ -411,7 +403,7 @@ final class MediaAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function upload_image_data( array $data ): array {
-		if ( ! current_user_can( 'upload_files' ) ) {
+		if ( ! current_user_can( 'upload_files' ) || ! ContentIntelligenceAccess::can_use_media_parent( absint( $data['post_id'] ?? 0 ) ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to upload media.' );
 		}
 
@@ -455,12 +447,6 @@ final class MediaAbilities extends AbstractAbilityService {
 		if ( false === file_put_contents( $tmp, (string) $decoded['bytes'] ) ) {
 			wp_delete_file( $tmp );
 			return $this->error( 'upload_tmp_failed', 'Image data could not be written to a temporary file.' );
-		}
-
-		$download_error = $guard->validate_downloaded_file( $tmp, $filename );
-		if ( null !== $download_error ) {
-			wp_delete_file( $tmp );
-			return $this->error( $download_error['code'], $download_error['message'] );
 		}
 
 		return $this->sideload_validated_file( $tmp, $filename, $data );
@@ -588,6 +574,12 @@ final class MediaAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	private function sideload_validated_file( string $tmp, string $filename, array $data ): array {
+		$download_error = ( new MediaUploadGuard() )->validate_downloaded_file( $tmp, $filename );
+		if ( null !== $download_error ) {
+			wp_delete_file( $tmp );
+			return $this->error( $download_error['code'], $download_error['message'] );
+		}
+
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
@@ -597,7 +589,11 @@ final class MediaAbilities extends AbstractAbilityService {
 			'tmp_name' => $tmp,
 		);
 
-		$post_id       = absint( $data['post_id'] ?? 0 );
+		$post_id = absint( $data['post_id'] ?? 0 );
+		if ( ! current_user_can( 'upload_files' ) || ! ContentIntelligenceAccess::can_use_media_parent( $post_id ) ) {
+			wp_delete_file( $tmp );
+			return $this->error( 'forbidden', 'You do not have permission to upload media.' );
+		}
 		$attachment_id = media_handle_sideload( $file, $post_id );
 
 		if ( is_wp_error( $attachment_id ) ) {
@@ -624,8 +620,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			update_post_meta( (int) $attachment_id, '_wp_attachment_image_alt', sanitize_text_field( (string) $data['alt_text'] ) );
 		}
 
-		$attachment = get_post( (int) $attachment_id );
-		return $attachment instanceof \WP_Post ? $this->map_post( $attachment ) : array( 'id' => (int) $attachment_id );
+		return $this->saved_media( (int) $attachment_id );
 	}
 
 	/**
@@ -676,7 +671,7 @@ final class MediaAbilities extends AbstractAbilityService {
 						return false;
 					}
 
-					return current_user_can( 'read_post', (int) $post->ID ) && current_user_can( 'edit_post', (int) $post->ID );
+					return ContentIntelligenceAccess::can_read_media( $post );
 				}
 			)
 		);
@@ -719,7 +714,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		);
 
 		foreach ( $posts as $post ) {
-			if ( ! $post instanceof \WP_Post || 'attachment' === $post->post_type || ! current_user_can( 'read_post', (int) $post->ID ) ) {
+			if ( ! $post instanceof \WP_Post || 'attachment' === $post->post_type || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 				continue;
 			}
 
@@ -837,8 +832,8 @@ final class MediaAbilities extends AbstractAbilityService {
 		}
 
 		$parent = get_post( $parent_id );
-		if ( ! $parent instanceof \WP_Post || ! current_user_can( 'read_post', $parent_id ) ) {
-			return array( 'id' => $parent_id );
+		if ( ! $parent instanceof \WP_Post || ! ContentIntelligenceAccess::can_read_content( $parent ) ) {
+			return null;
 		}
 
 		return array(

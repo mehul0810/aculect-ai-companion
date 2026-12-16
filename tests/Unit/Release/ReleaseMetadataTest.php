@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
  * Verifies release metadata stays synchronized across package surfaces.
  */
 final class ReleaseMetadataTest extends TestCase {
-	private const EXPECTED_VERSION = '0.8.3';
+	private const EXPECTED_VERSION = '0.8.4';
 
 	public function test_release_metadata_is_synchronized_for_current_version(): void {
 		$root       = dirname( __DIR__, 3 );
@@ -31,7 +31,7 @@ final class ReleaseMetadataTest extends TestCase {
 		self::assertSame( self::EXPECTED_VERSION, $this->header( $plugin, 'Version' ) );
 		self::assertStringContainsString( "define( 'ACULECT_AI_COMPANION_VERSION', '" . self::EXPECTED_VERSION . "' );", $plugin );
 		self::assertSame( self::EXPECTED_VERSION, $this->header( $readme, 'Stable tag' ) );
-		self::assertSame( '7.1', $this->header( $readme, 'Tested up to' ) );
+		self::assertSame( '7.2', $this->header( $readme, 'Tested up to' ) );
 		self::assertSame( self::EXPECTED_VERSION, (string) ( $package['version'] ?? '' ) );
 		self::assertSame( self::EXPECTED_VERSION, (string) ( $lockfile['version'] ?? '' ) );
 		self::assertSame( self::EXPECTED_VERSION, (string) ( $lockfile['packages']['']['version'] ?? '' ) );
@@ -45,15 +45,15 @@ final class ReleaseMetadataTest extends TestCase {
 		$release_version = preg_replace( '/-(?:alpha|beta|rc)\.\d+$/', '', (string) ( $package['version'] ?? '' ) );
 		self::assertSame( self::EXPECTED_VERSION, $release_version );
 		self::assertArrayHasKey( $release_version, $log );
-		self::assertSame( '2026-10-12', $log[ $release_version ]['date'] ?? '' );
+		self::assertSame( '2026-12-16', $log[ $release_version ]['date'] ?? '' );
 		foreach ( $log as $version => $entry ) {
 			self::assertIsString( $version );
 			self::assertIsArray( $entry );
 			self::assertMatchesRegularExpression( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $entry['date'] ?? '' ) );
 		}
 		self::assertStringContainsString( '= ' . $release_version . ' =', $readme );
-		self::assertStringContainsString( '8. Changelog tab with the current ' . $release_version . ' release notes.', $readme );
-		self::assertStringNotContainsString( '8. Changelog tab with the current 0.7.0 release notes.', $readme );
+		self::assertStringContainsString( '8. Changelog tab showing release notes by version.', $readme );
+		self::assertStringNotContainsString( '8. Changelog tab with the current ', $readme );
 		foreach ( array( 'New', 'Improved', 'Fixed', 'Reliability' ) as $category ) {
 			self::assertArrayHasKey( $category, $log[ $release_version ] );
 			self::assertIsArray( $log[ $release_version ][ $category ] );
@@ -62,16 +62,16 @@ final class ReleaseMetadataTest extends TestCase {
 				self::assertStringContainsString( '* ' . $note, $readme );
 			}
 		}
-		self::assertStringContainsString( '= ' . self::EXPECTED_VERSION . " =\n\nHardens OAuth consent identity for new and existing registrations while preserving documented provider callbacks and standards-compatible generic clients.", $readme );
+		self::assertStringContainsString( '= ' . self::EXPECTED_VERSION . " =\n\nSecurity maintenance update.", $readme );
 		self::assertStringContainsString( "= 0.8.0 =\n\nExisting OAuth clients are issuer-bound in resumable batches.", $readme );
 		self::assertStringContainsString( 'Registration and credential issuance stay unavailable until verified.', $readme );
 		self::assertStringContainsString( 'Changing the external site URL does not rebind credentials and may require reconnecting assistants.', $readme );
-		self::assertStringContainsString( '`0.8.2` remains the latest published production release; its release tag points to commit `1abc6adb2e233e016528d97919f81348322aea48`.', $governance );
-		self::assertStringContainsString( '`0.8.3` is the security maintenance candidate, with `2026-10-12` as its planned publication date. A changelog date records the plan, not a completed release.', $governance );
-		self::assertStringContainsString( 'production remains `0.8.2` until the approved release workflow successfully publishes the exact validated commit.', $governance );
+		self::assertStringContainsString( 'The production baseline for `0.8.4` is `0.8.3` at commit `eb3c770d99f7f5db78c8e1fd981a57e4f9099c26`.', $governance );
+		self::assertStringContainsString( '`0.8.4` is the security maintenance candidate, with `2026-12-16` as its planned publication date. A changelog date records the plan, not a completed release.', $governance );
+		self::assertStringContainsString( 'production remains `0.8.3` until the approved release workflow successfully publishes the exact validated commit.', $governance );
 		self::assertStringContainsString( 'Never imply that candidate metadata means production was released.', $governance );
-		self::assertStringContainsString( 'Keep Cloudflare Bot Fight Mode compatibility, MCP Apps embedded UI, and `ui://` product scope in later milestones; do not claim them in 0.8.3.', $governance );
-		self::assertStringContainsString( 'Candidate package metadata may target `0.8.3`', $governance );
+		self::assertStringContainsString( 'Keep Cloudflare Bot Fight Mode compatibility, MCP Apps embedded UI, and `ui://` product scope in later milestones; do not claim them in 0.8.4.', $governance );
+		self::assertStringContainsString( 'Candidate package metadata may target `0.8.4`', $governance );
 	}
 
 	public function test_prerelease_workflow_builds_published_prereleases_only(): void {

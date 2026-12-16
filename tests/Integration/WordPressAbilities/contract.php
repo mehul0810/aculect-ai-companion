@@ -83,4 +83,44 @@ foreach ( array( 'core/get-site-info', 'core/get-environment-info' ) as $core_id
 		WP_CLI::error( 'Native Core ability default or management classification failed: ' . $core_id );
 	}
 }
+// 7.2's declarative capabilities must still be enforced by the native API.
+$original_user = get_current_user_id();
+wp_set_current_user( 0 );
+try {
+	foreach ( array( 'core/get-site-info', 'core/get-environment-info' ) as $core_id ) {
+		$ability = $by_name[ $core_id ] ?? null;
+		if ( null !== $ability && method_exists( $ability, 'get_required_capabilities' ) && $ability->get_required_capabilities() && true === $ability->check_permissions( array() ) ) {
+			WP_CLI::error( 'Native Core ability accepted a user without required capabilities: ' . $core_id );
+		}
+	}
+} finally {
+	wp_set_current_user( $original_user );
+}
+
+// Newly registered Core tools must not become default-active through the compatibility shim.
+foreach ( array( 'core/settings-get', 'core/users-query', 'core/content-query' ) as $core_id ) {
+	if ( isset( $by_name[ $core_id ] ) && $policy->is_allowed( $core_id ) ) {
+		WP_CLI::error( 'Unexpected default exposure of a new Core ability: ' . $core_id );
+	}
+}
+
+if ( '7.2' === get_bloginfo( 'version' ) ) {
+	foreach ( array( 'core/get-site-info', 'core/get-environment-info', 'core/get-user-info' ) as $core_id ) {
+		if ( ! isset( $by_name[ $core_id ] ) || ! $policy->is_allowed( $core_id ) ) {
+			WP_CLI::error( 'Missing WordPress 7.2 legacy Core default: ' . $core_id );
+		}
+	}
+	foreach ( array( 'core/settings-get', 'core/users-query', 'core/content-query' ) as $core_id ) {
+		if ( ! isset( $by_name[ $core_id ] ) ) {
+			WP_CLI::error( 'Missing native WordPress 7.2 registration for the default-exposure check: ' . $core_id );
+		}
+	}
+	$editor = new \Aculect\AICompanion\Connectors\MCP\EditorContentPolicy();
+	$spacer = '<!-- wp:spacer {"height":"24px"} --><div style="height:24px" aria-hidden="true" class="wp-block-spacer"></div><!-- /wp:spacer -->';
+	$extra  = str_replace( 'class="wp-block-spacer"', 'class="wp-block-spacer" proof-unknown="discarded"', $spacer );
+	if ( ! $editor->valid( $spacer, true ) || $editor->valid( $extra, true ) ) {
+		WP_CLI::error( 'Navigation spacer compatibility must allow attribute ordering only.' );
+	}
+}
+
 WP_CLI::success( sprintf( 'Validated %d Aculect WordPress Abilities and native Core defaults.', count( $expected ) ) );

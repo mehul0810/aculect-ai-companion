@@ -81,7 +81,7 @@ final class WordPressAbilitiesPolicy {
 		$allowed   = array_keys( array_filter( $decisions ) );
 
 		foreach ( $this->abilities() as $ability ) {
-			if ( ( new WordPressAbilitySource() )->is_core( $ability ) && $this->is_public( $ability ) ) {
+			if ( ( new WordPressAbilitySource() )->is_default_core( $ability ) && $this->is_public( $ability ) ) {
 				$allowed[] = $this->ability_name( $ability );
 			}
 		}
@@ -190,8 +190,9 @@ final class WordPressAbilitiesPolicy {
 	 * @param object $ability Ability object.
 	 */
 	private function is_allowed_ability( object $ability ): bool {
-		if ( ( new WordPressAbilitySource() )->is_core( $ability ) ) {
-			return $this->is_public( $ability );
+		$source = new WordPressAbilitySource();
+		if ( $source->is_core( $ability ) ) {
+			return $source->is_core_default_id( $this->ability_name( $ability ) ) && $this->is_public( $ability );
 		}
 		$id       = $this->ability_name( $ability );
 		$decision = $this->decision_for( $id );
@@ -241,7 +242,7 @@ final class WordPressAbilitiesPolicy {
 		$meta      = $this->ability_meta( $ability );
 		$registrar = new WordPressAbilitiesRegistrar();
 
-		return ( new WordPressAbilitySource() )->is_core( $ability )
+		return ( new WordPressAbilitySource() )->is_default_core( $ability )
 			&& 1 === preg_match( '/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/', $id )
 			&& ! $registrar->is_first_party_read_intelligence( $id )
 			&& ! $registrar->is_mcp_only_intelligence( $id )

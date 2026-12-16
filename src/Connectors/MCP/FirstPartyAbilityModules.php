@@ -427,7 +427,7 @@ final class FirstPartyAbilityModules {
 			$this->module(
 				'content.list_items',
 				'List Posts and Pages',
-				'List content for any enabled content type with pagination.',
+				'List editable, visible content for a supported type. Totals count visible items on the requested page.',
 				'Content',
 				'content:read',
 				true,
@@ -445,7 +445,7 @@ final class FirstPartyAbilityModules {
 			$this->module(
 				'content.get_item',
 				'Read a Post or Page',
-				'Read one content item by ID from any enabled content type.',
+				'Read one editable, visible content item by ID.',
 				'Content',
 				'content:read',
 				true,

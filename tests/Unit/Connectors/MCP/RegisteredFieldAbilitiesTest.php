@@ -106,7 +106,7 @@ final class RegisteredFieldAbilitiesTest extends TestCase {
 	public function test_unsupported_post_types_and_features_are_denied(): void {
 		foreach ( array( 'public', 'show_in_rest' ) as $property ) {
 			$GLOBALS['aculect_ai_companion_test_post_types']['post']->$property = false;
-			self::assertSame( 'unsupported_post', $this->read()['error'] );
+			self::assertSame( 'public' === $property ? 'forbidden' : 'unsupported_post', $this->read()['error'] );
 			$GLOBALS['aculect_ai_companion_test_post_types']['post']->$property = true;
 		}
 		$GLOBALS['aculect_ai_companion_test_post_type_supports']['post'] = array();

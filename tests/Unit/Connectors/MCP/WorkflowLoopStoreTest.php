@@ -201,15 +201,33 @@ final class WorkflowLoopStoreTest extends TestCase {
 			)
 		);
 
-		$result = ( new WorkflowLoopStore() )->create(
-			array(
-				'source'         => 'thin_pages',
-				'post_type'      => 'page',
-				'status'         => 'publish',
-				'max_word_count' => 300,
-				'limit'          => 10,
-			)
-		);
+		$original_posts = $GLOBALS['aculect_ai_companion_test_posts'] ?? null;
+		try {
+			foreach ( array( 11, 12, 13 ) as $id ) {
+				$GLOBALS['aculect_ai_companion_test_posts'][ $id ] = new \WP_Post(
+					array(
+						'ID'          => $id,
+						'post_type'   => 'page',
+						'post_status' => 'publish',
+					)
+				);
+			}
+			$result = ( new WorkflowLoopStore() )->create(
+				array(
+					'source'         => 'thin_pages',
+					'post_type'      => 'page',
+					'status'         => 'publish',
+					'max_word_count' => 300,
+					'limit'          => 10,
+				)
+			);
+		} finally {
+			if ( null === $original_posts ) {
+				unset( $GLOBALS['aculect_ai_companion_test_posts'] );
+			} else {
+				$GLOBALS['aculect_ai_companion_test_posts'] = $original_posts;
+			}
+		}
 
 		self::assertSame( 'success', $result['status'] );
 		self::assertSame( 'thin_pages', $result['workflow_loop']['source'] );

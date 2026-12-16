@@ -13,12 +13,12 @@
 - Before WordPress.org deployment and in the post-release check, fetch `origin/main`, prove `git merge-base --is-ancestor <release-tag-commit> origin/main`, and confirm the tag (minus an optional `v` prefix), tagged plugin header, and main plugin header use the same version. If it fails, keep the train open as `mainline sync missing` and reconcile the sync before the next prerelease.
 
 ## Current Pre-1.0 Train
-- `0.8.2` remains the latest published production release; its release tag points to commit `1abc6adb2e233e016528d97919f81348322aea48`.
-- `0.8.3` is the security maintenance candidate, with `2026-10-12` as its planned publication date. A changelog date records the plan, not a completed release.
-- The candidate prevents self-reported Dynamic Client Registration names and stored provider attribution from becoming trusted OAuth consent identity. Consent derives any verified provider label from the selected, validated, exact provider-controlled callback and shows the callback, client ID, and declared name to the approving user.
-- Preserve the reviewed 0.8.2 OAuth issuer, public DCR, PKCE, token, scope, redirect, and client-storage contracts. Generic and native clients remain functional and are presented as unverified when their callback cannot prove a provider identity.
-- Keep Cloudflare Bot Fight Mode compatibility, MCP Apps embedded UI, and `ui://` product scope in later milestones; do not claim them in 0.8.3.
-- Candidate package metadata may target `0.8.3`; production remains `0.8.2` until the approved release workflow successfully publishes the exact validated commit. Never imply that candidate metadata means production was released.
+- The production baseline for `0.8.4` is `0.8.3` at commit `eb3c770d99f7f5db78c8e1fd981a57e4f9099c26`.
+- `0.8.4` is the security maintenance candidate, with `2026-12-16` as its planned publication date. A changelog date records the plan, not a completed release.
+- The 0.8.3 release prevents self-reported Dynamic Client Registration names and stored provider attribution from becoming trusted OAuth consent identity. Consent derives any verified provider label from the selected, validated, exact provider-controlled callback and shows the callback, client ID, and declared name to the approving user.
+- Preserve the reviewed 0.8.3 OAuth issuer, public DCR, PKCE, token, scope, redirect, and client-storage contracts. Generic and native clients remain functional and are presented as unverified when their callback cannot prove a provider identity.
+- Keep Cloudflare Bot Fight Mode compatibility, MCP Apps embedded UI, and `ui://` product scope in later milestones; do not claim them in 0.8.4.
+- Candidate package metadata may target `0.8.4`; production remains `0.8.3` until the approved release workflow successfully publishes the exact validated commit. Never imply that candidate metadata means production was released.
 
 ## Deferred Development Data
 - The deferred 0.8.0 custom Content Workflows builder/runner has no admin, MCP, native-ability, or installation surface. Earlier fixed content planning/draft tools remain supported.
@@ -26,7 +26,7 @@
 
 ## Quality Gates
 - Local preparation starts with `npm run check:release` from a clean committed checkout. Its receipt pins local checks and the production ZIP; it is preflight evidence, not a complete release decision or hosted-connector proof.
-- Browser/admin UI proof is local: run `npm run smoke:release-ui` with safe disposable-site inputs when applicable and record its artifact. Hosted CI retains WPCS, the minimum PHP 8.2 quality gate, PHP 8.3/8.4/8.5 compatibility, WordPress 6.9/7.0/7.1, security, database and exact-package OAuth gates.
+- Browser/admin UI proof is local: run `npm run smoke:release-ui` with safe disposable-site inputs when applicable and record its artifact. Hosted CI retains WPCS, the minimum PHP 8.2 quality gate, PHP 8.3/8.4/8.5 compatibility, WordPress 6.9/7.0/7.1/7.2, security, database and exact-package OAuth gates.
 - Routine PR checks are consolidated and risk-selected; full validation remains required for release integration and publication. The full gate must build one canonical artifact and pass that exact artifact to packaged proofs and publication. No tag/release/deployment is performed by local check commands or manual CI validation.
 - The 0.8.0 rejected-token cache-header exception is historical and does not apply to 0.8.1 or later. Every successful and rejected token response must include `Cache-Control: no-store` and `Pragma: no-cache`; every functional OAuth assertion remains mandatory.
 - The exact canonical ZIP must pass the packaged OAuth contract before attaching a beta asset or deploying a production package. Failed, cancelled, missing or skipped OAuth proof is not a pass. No automatic retries of the OAuth contract are permitted.

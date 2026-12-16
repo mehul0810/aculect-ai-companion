@@ -385,7 +385,7 @@ final class NavigationMenuDiscoveryAbilities extends AbstractAbilityService {
 		$items = array();
 
 		foreach ( $posts as $post ) {
-			if ( ! $post instanceof \WP_Post || ! current_user_can( 'read_post', (int) $post->ID ) ) {
+			if ( ! $post instanceof \WP_Post || ! ContentIntelligenceAccess::can_read_editorial_record( $post ) ) {
 				continue;
 			}
 
@@ -494,7 +494,7 @@ final class NavigationMenuDiscoveryAbilities extends AbstractAbilityService {
 				return $this->error( 'not_found', 'Navigation entity not found.' );
 			}
 
-			if ( ! current_user_can( 'read_post', $navigation_id ) ) {
+			if ( ! ContentIntelligenceAccess::can_read_editorial_record( $post ) ) {
 				return $this->error( 'forbidden', 'You do not have permission to inspect this navigation entity.' );
 			}
 

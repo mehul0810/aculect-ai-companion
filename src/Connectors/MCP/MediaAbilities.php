@@ -207,22 +207,10 @@ final class MediaAbilities extends AbstractAbilityService {
 			$update['post_name'] = sanitize_title( (string) $data['slug'] );
 		}
 		if ( array_key_exists( 'post_id', $data ) ) {
-			$post_parent = absint( $data['post_id'] );
-			if ( $post_parent > 0 ) {
-				$parent = get_post( $post_parent );
-				if ( ! $parent instanceof \WP_Post || ! current_user_can( 'edit_post', $post_parent ) ) {
-					return $this->error( 'invalid_parent', 'Attachment parent post was not found or cannot be edited.' );
-				}
-			}
-
-			$update['post_parent'] = $post_parent;
+			$update['post_parent'] = absint( $data['post_id'] );
 		}
 
-		$alt_text = null;
-		if ( array_key_exists( 'alt_text', $data ) ) {
-			$alt_text = sanitize_text_field( (string) $data['alt_text'] );
-		}
-
+		$alt_text = array_key_exists( 'alt_text', $data ) ? sanitize_text_field( (string) $data['alt_text'] ) : null;
 		if ( $this->is_dry_run( $data ) ) {
 			return $this->preview_response(
 				'media.update_item',
@@ -253,7 +241,18 @@ final class MediaAbilities extends AbstractAbilityService {
 			update_post_meta( $attachment_id, '_wp_attachment_image_alt', $alt_text );
 		}
 
-		return $this->get_media( $attachment_id );
+		return $this->saved_media( $attachment_id );
+	}
+
+	/**
+	 * A completed write must not become retryable if a hook changed visibility.
+	 *
+	 * @param int $attachment_id Saved attachment ID.
+	 * @return array<string, mixed>
+	 */
+	private function saved_media( int $attachment_id ): array {
+		$media = $this->get_media( $attachment_id );
+		return isset( $media['error'] ) ? array( 'id' => $attachment_id ) : $media;
 	}
 
 	/**
@@ -341,7 +340,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			wp_update_attachment_metadata( $attachment_id, $rename['metadata'] );
 		}
 
-		return $this->get_media( $attachment_id );
+		return $this->saved_media( $attachment_id );
 	}
 
 	/**
@@ -625,7 +624,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		}
 
 		$attachment = get_post( (int) $attachment_id );
-		return $attachment instanceof \WP_Post ? $this->map_post( $attachment ) : array( 'id' => (int) $attachment_id );
+		return $attachment instanceof \WP_Post && ContentIntelligenceAccess::can_read_media( $attachment ) ? $this->map_post( $attachment ) : array( 'id' => (int) $attachment_id );
 	}
 
 	/**

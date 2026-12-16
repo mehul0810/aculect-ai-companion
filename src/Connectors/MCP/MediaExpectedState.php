@@ -61,19 +61,35 @@ final class MediaExpectedState {
 	}
 
 	/**
-	 * Reject malformed or stale supplied state; omitted state stays compatible.
+	 * Recheck visibility at preview and mutation time, even without a state token.
 	 *
 	 * @param \WP_Post            $post Authorized current attachment.
 	 * @param array<string,mixed> $args Existing write arguments.
 	 * @return array<string,string>|null
 	 */
 	public function error( \WP_Post $post, array $args ): ?array {
+		$fresh = get_post( $post->ID );
+		if ( ! $fresh instanceof \WP_Post || ! ContentIntelligenceAccess::can_read_media( $fresh ) ) {
+			return array(
+				'error'   => 'forbidden',
+				'message' => 'You do not have permission to change this media item.',
+			);
+		}
+		if ( array_key_exists( 'post_id', $args ) ) {
+			$proposed              = clone $fresh;
+			$proposed->post_parent = absint( $args['post_id'] );
+			if ( ! ContentIntelligenceAccess::can_read_media( $proposed ) ) {
+				return array(
+					'error'   => 'invalid_parent',
+					'message' => 'Attachment parent post was not found or cannot be used.',
+				);
+			}
+		}
 		if ( ! array_key_exists( 'expected_state', $args ) ) {
 			return null;
 		}
 		$expected = $args['expected_state'];
-		$fresh    = get_post( $post->ID );
-		$current  = $fresh instanceof \WP_Post && 'attachment' === $fresh->post_type ? $this->token( $fresh ) : null;
+		$current  = $this->token( $fresh );
 		if ( is_string( $expected ) && is_string( $current ) && hash_equals( $current, $expected ) ) {
 			return null;
 		}

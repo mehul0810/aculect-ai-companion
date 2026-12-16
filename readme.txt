@@ -258,7 +258,7 @@ Please report security bugs found in the source code of the Aculect AI Companion
 5. Activity tab showing sanitized MCP activity across writes, reads, workflows, blocked calls, and batch jobs.
 6. Learning tab for reviewing assistant feedback and durable Aculect Intelligence suggestions.
 7. Diagnostics tab for checking endpoint, OAuth, MCP, and environment readiness.
-8. Changelog tab with the current 0.8.4 release notes.
+8. Changelog tab showing release notes by version.
 
 == Development ==
 
@@ -289,9 +289,11 @@ Composer dependencies for production releases are installed with:
 
 = 0.8.4 =
 
-* Hardened access checks for content intelligence.
+* Hardened access checks for content intelligence, media, comments and SEO metadata.
 * Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.
 * Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes.
+* Fixed the Learning tab so only the selected panel appears.
+* Updated the bundled JWT library to 5.6.2 and phpseclib to 3.0.59.
 
 = 0.8.3 =
 

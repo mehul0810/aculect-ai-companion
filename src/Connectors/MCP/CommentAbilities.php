@@ -171,7 +171,7 @@ final class CommentAbilities extends AbstractAbilityService {
 		}
 
 		$comment = get_comment( (int) $comment_id );
-		return $comment instanceof \WP_Comment ? $this->map_comment( $comment ) : array( 'id' => (int) $comment_id );
+		return $comment instanceof \WP_Comment ? $this->comment_write_result( $comment ) : array( 'id' => (int) $comment_id );
 	}
 
 	/**
@@ -197,32 +197,17 @@ final class CommentAbilities extends AbstractAbilityService {
 			$update['comment_content'] = wp_kses_post( (string) $data['content'] );
 		}
 
-		if ( array_key_exists( 'status', $data ) ) {
-			$status = $this->comment_moderation_status( (string) $data['status'] );
-			if ( $this->is_dry_run( $data ) ) {
-				return $this->preview_response(
-					'comments.update_item',
-					$data,
-					array(
-						'type' => 'comment',
-						'id'   => $comment_id,
-					),
-					array_values(
-						array_filter(
-							array(
-								array_key_exists( 'content', $data ) ? $this->change( 'content', $comment->comment_content, $update['comment_content'] ?? $comment->comment_content ) : null,
-								$this->change( 'status', wp_get_comment_status( $comment ), $status ),
-							)
-						)
-					),
-					'trash' === $status ? array( 'This comment will be moved to the WordPress trash and can be restored from comment moderation.' ) : array()
-				);
+		$status = array_key_exists( 'status', $data ) ? $this->comment_moderation_status( (string) $data['status'] ) : null;
+		if ( $this->is_dry_run( $data ) ) {
+			$can_read = $this->can_read_comment( $comment );
+			$changes  = array();
+			if ( isset( $update['comment_content'] ) ) {
+				$changes[] = $this->change( 'content', $can_read ? $comment->comment_content : null, $update['comment_content'] );
+			}
+			if ( null !== $status ) {
+				$changes[] = $this->change( 'status', $can_read ? wp_get_comment_status( $comment ) : null, $status );
 			}
 
-			if ( ! wp_set_comment_status( $comment_id, $status ) ) {
-				return $this->error( 'comment_status_failed', 'Comment status could not be updated.' );
-			}
-		} elseif ( $this->is_dry_run( $data ) ) {
 			return $this->preview_response(
 				'comments.update_item',
 				$data,
@@ -230,14 +215,14 @@ final class CommentAbilities extends AbstractAbilityService {
 					'type' => 'comment',
 					'id'   => $comment_id,
 				),
-				array_values(
-					array_filter(
-						array(
-							array_key_exists( 'content', $data ) ? $this->change( 'content', $comment->comment_content, $update['comment_content'] ?? $comment->comment_content ) : null,
-						)
-					)
-				)
+				$changes,
+				'trash' === $status ? array( 'This comment will be moved to the WordPress trash and can be restored from comment moderation.' ) : array(),
+				$this->comment_update_diff( $changes )
 			);
+		}
+
+		if ( null !== $status && ! wp_set_comment_status( $comment_id, $status ) ) {
+			return $this->error( 'comment_status_failed', 'Comment status could not be updated.' );
 		}
 
 		if ( count( $update ) > 1 && false === wp_update_comment( $update ) ) {
@@ -245,8 +230,8 @@ final class CommentAbilities extends AbstractAbilityService {
 		}
 
 		$comment = get_comment( $comment_id );
-		$result  = $comment instanceof \WP_Comment ? $this->map_comment( $comment ) : array( 'id' => $comment_id );
-		if ( isset( $status ) && 'trash' === $status ) {
+		$result  = $comment instanceof \WP_Comment ? $this->comment_write_result( $comment ) : array( 'id' => $comment_id );
+		if ( 'trash' === $status ) {
 			$result['recovery'] = array(
 				'type'    => 'trash',
 				'message' => 'Restore this comment from the WordPress trash if the change was unintended.',
@@ -272,18 +257,22 @@ final class CommentAbilities extends AbstractAbilityService {
 			return $this->error( 'invalid_comments', 'At least one comment ID is required.' );
 		}
 
-			$status = $this->comment_moderation_status( (string) ( $data['status'] ?? '' ) );
-		$changes    = array();
+		$status  = $this->comment_moderation_status( (string) ( $data['status'] ?? '' ) );
+		$dry_run = $this->is_dry_run( $data );
+		$changes = array();
 		foreach ( $comment_ids as $comment_id ) {
 			$comment = get_comment( $comment_id );
 			if ( ! $comment instanceof \WP_Comment ) {
 				return $this->error( 'not_found', 'One or more comments could not be found.' );
 			}
 
-			$changes[] = $this->change( 'comments.' . $comment_id . '.status', wp_get_comment_status( $comment ), $status );
+			if ( $dry_run ) {
+				$before    = $this->can_read_comment( $comment ) ? wp_get_comment_status( $comment ) : null;
+				$changes[] = $this->change( 'comments.' . $comment_id . '.status', $before, $status );
+			}
 		}
 
-		if ( $this->is_dry_run( $data ) ) {
+		if ( $dry_run ) {
 			return $this->preview_response(
 				'comments.bulk_update',
 				$data,
@@ -292,7 +281,8 @@ final class CommentAbilities extends AbstractAbilityService {
 					'id'   => null,
 				),
 				$changes,
-				array( 'Bulk moderation requires confirmation before changes are applied.' )
+				array( 'Bulk moderation requires confirmation before changes are applied.' ),
+				$this->comment_update_diff( $changes )
 			);
 		}
 
@@ -304,7 +294,7 @@ final class CommentAbilities extends AbstractAbilityService {
 
 			$comment = get_comment( $comment_id );
 			if ( $comment instanceof \WP_Comment ) {
-				$items[] = $this->map_comment( $comment );
+				$items[] = $this->comment_write_result( $comment );
 			}
 		}
 
@@ -312,5 +302,30 @@ final class CommentAbilities extends AbstractAbilityService {
 			'items' => $items,
 			'total' => count( $items ),
 		);
+	}
+
+	/**
+	 * Comment content and status are non-null; null denotes an unreadable previous value.
+	 *
+	 * @param array<int, array<string, mixed>|null> $changes Update changes.
+	 * @return array<string, mixed>
+	 */
+	private function comment_update_diff( array $changes ): array {
+		$fields = array();
+		foreach ( array_filter( $changes ) as $change ) {
+			$fields[] = $this->field_diff( $change['field'], $change['from'], $change['to'], null !== $change['from'], 'not_readable' );
+		}
+
+		return $this->diff_payload( $fields );
+	}
+
+	/**
+	 * A successful write does not authorize returning the stored comment.
+	 *
+	 * @param \WP_Comment $comment Reloaded comment.
+	 * @return array<string, mixed>
+	 */
+	private function comment_write_result( \WP_Comment $comment ): array {
+		return $this->can_read_comment( $comment ) ? $this->map_comment( $comment ) : array( 'id' => (int) $comment->comment_ID );
 	}
 }

@@ -999,24 +999,7 @@ if ( ! function_exists( 'get_userdata' ) ) {
 	}
 }
 
-if ( ! class_exists( 'WP_User' ) ) {
-	/**
-	 * Minimal WordPress user object used by unit tests.
-	 */
-	class WP_User {
-		public int $ID = 0;
-		/** @var list<string> */
-		public array $roles = array();
-
-		/**
-		 * @param array<string, mixed> $data User fields.
-		 */
-		public function __construct( array $data = array() ) {
-			$this->ID    = absint( $data['ID'] ?? 0 );
-			$this->roles = array_values( array_map( 'strval', (array) ( $data['roles'] ?? array() ) ) );
-		}
-	}
-}
+require_once __DIR__ . '/fixtures/current-user-stubs.php';
 
 if ( ! function_exists( 'wp_get_current_user' ) ) {
 	/**

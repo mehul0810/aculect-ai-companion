@@ -1,12 +1,14 @@
 {
 	"0.8.4": {
-		"date": "2026-12-15",
+		"date": "2026-12-16",
 		"New": [],
 		"Improved": [],
 		"Fixed": [
-			"Hardened access checks for content intelligence.",
+			"Hardened access checks for content intelligence, media, comments and SEO metadata.",
 			"Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.",
-			"Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes."
+			"Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes.",
+			"Fixed the Learning tab so only the selected panel appears.",
+			"Updated the bundled JWT library to 5.6.2 and phpseclib to 3.0.59."
 		],
 		"Reliability": []
 	},

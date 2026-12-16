@@ -85,19 +85,20 @@ final class SeoAbilities extends AbstractAbilityService {
 		if ( array() === $payload ) {
 			return $this->error( 'invalid_seo_fields', 'Provide meta_title, meta_description, or focus_keywords.' );
 		}
-		$field_payload = $this->seo_field_payload( $data, $adapter );
 
 		if ( $this->is_dry_run( $data ) ) {
+			$field_payload = $this->seo_field_payload( $data, $adapter );
+			$can_read      = ContentIntelligenceAccess::can_read_content( $post );
 			return $this->preview_response(
 				'content.update_seo',
 				$data,
 				array(
-					'type' => $post->post_type,
+					'type' => $can_read ? $post->post_type : 'content',
 					'id'   => $post_id,
 				),
-				$this->seo_payload_changes( $post_id, $payload, ContentIntelligenceAccess::can_read_content( $post ) ),
+				$this->seo_payload_changes( $post_id, $payload, $can_read ),
 				array(),
-				$this->seo_payload_diff( $post_id, $field_payload, $adapter, ContentIntelligenceAccess::can_read_content( $post ) )
+				$this->seo_payload_diff( $post_id, $field_payload, $adapter, $can_read )
 			);
 		}
 
@@ -105,11 +106,15 @@ final class SeoAbilities extends AbstractAbilityService {
 			update_post_meta( $post_id, $meta_key, $value );
 		}
 
-		return array(
+		$result = array(
 			'post_id' => $post_id,
 			'plugin'  => $adapter['id'],
-			'fields'  => $this->public_seo_fields( $post_id, $adapter ),
 		);
+		if ( ContentIntelligenceAccess::can_read( $post_id ) ) {
+			$result['fields'] = $this->public_seo_fields( $post_id, $adapter );
+		}
+
+		return $result;
 	}
 
 	/**
@@ -291,7 +296,7 @@ final class SeoAbilities extends AbstractAbilityService {
 	 * @param bool                  $before_values_readable Whether existing values are readable.
 	 * @return list<array<string, mixed>>
 	 */
-	private function seo_payload_changes( int $post_id, array $payload, bool $before_values_readable = true ): array {
+	private function seo_payload_changes( int $post_id, array $payload, bool $before_values_readable ): array {
 		$changes = array();
 
 		foreach ( $payload as $meta_key => $value ) {
@@ -316,7 +321,7 @@ final class SeoAbilities extends AbstractAbilityService {
 
 		foreach ( $payload as $field => $value ) {
 			$meta_key = $fields[ $field ] ?? '';
-			$before   = is_string( $meta_key ) && '' !== $meta_key ? get_post_meta( $post_id, $meta_key, true ) : null;
+			$before   = $before_values_readable && is_string( $meta_key ) && '' !== $meta_key ? get_post_meta( $post_id, $meta_key, true ) : null;
 			$diff[]   = $this->field_diff( $field, $before, $value, $before_values_readable, 'not_readable' );
 		}
 

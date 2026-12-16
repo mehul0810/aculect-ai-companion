@@ -350,7 +350,7 @@ final class MediaAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function upload_media( array $data ): array {
-		if ( ! current_user_can( 'upload_files' ) ) {
+		if ( ! current_user_can( 'upload_files' ) || ! ContentIntelligenceAccess::can_use_media_parent( absint( $data['post_id'] ?? 0 ) ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to upload media.' );
 		}
 
@@ -393,14 +393,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		 *
 		 * @var array{tmp: string} $download
 		 */
-		$tmp            = $download['tmp'];
-		$download_error = $guard->validate_downloaded_file( $tmp, $filename );
-		if ( null !== $download_error ) {
-			wp_delete_file( $tmp );
-			return $this->error( $download_error['code'], $download_error['message'] );
-		}
-
-		return $this->sideload_validated_file( $tmp, $filename, $data );
+		return $this->sideload_validated_file( $download['tmp'], $filename, $data );
 	}
 
 	/**
@@ -410,7 +403,7 @@ final class MediaAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function upload_image_data( array $data ): array {
-		if ( ! current_user_can( 'upload_files' ) ) {
+		if ( ! current_user_can( 'upload_files' ) || ! ContentIntelligenceAccess::can_use_media_parent( absint( $data['post_id'] ?? 0 ) ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to upload media.' );
 		}
 
@@ -454,12 +447,6 @@ final class MediaAbilities extends AbstractAbilityService {
 		if ( false === file_put_contents( $tmp, (string) $decoded['bytes'] ) ) {
 			wp_delete_file( $tmp );
 			return $this->error( 'upload_tmp_failed', 'Image data could not be written to a temporary file.' );
-		}
-
-		$download_error = $guard->validate_downloaded_file( $tmp, $filename );
-		if ( null !== $download_error ) {
-			wp_delete_file( $tmp );
-			return $this->error( $download_error['code'], $download_error['message'] );
 		}
 
 		return $this->sideload_validated_file( $tmp, $filename, $data );
@@ -587,6 +574,12 @@ final class MediaAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	private function sideload_validated_file( string $tmp, string $filename, array $data ): array {
+		$download_error = ( new MediaUploadGuard() )->validate_downloaded_file( $tmp, $filename );
+		if ( null !== $download_error ) {
+			wp_delete_file( $tmp );
+			return $this->error( $download_error['code'], $download_error['message'] );
+		}
+
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
@@ -596,7 +589,11 @@ final class MediaAbilities extends AbstractAbilityService {
 			'tmp_name' => $tmp,
 		);
 
-		$post_id       = absint( $data['post_id'] ?? 0 );
+		$post_id = absint( $data['post_id'] ?? 0 );
+		if ( ! current_user_can( 'upload_files' ) || ! ContentIntelligenceAccess::can_use_media_parent( $post_id ) ) {
+			wp_delete_file( $tmp );
+			return $this->error( 'forbidden', 'You do not have permission to upload media.' );
+		}
 		$attachment_id = media_handle_sideload( $file, $post_id );
 
 		if ( is_wp_error( $attachment_id ) ) {
@@ -623,8 +620,7 @@ final class MediaAbilities extends AbstractAbilityService {
 			update_post_meta( (int) $attachment_id, '_wp_attachment_image_alt', sanitize_text_field( (string) $data['alt_text'] ) );
 		}
 
-		$attachment = get_post( (int) $attachment_id );
-		return $attachment instanceof \WP_Post && ContentIntelligenceAccess::can_read_media( $attachment ) ? $this->map_post( $attachment ) : array( 'id' => (int) $attachment_id );
+		return $this->saved_media( (int) $attachment_id );
 	}
 
 	/**

@@ -60,11 +60,20 @@ final class ContentIntelligenceAccess {
 			return false;
 		}
 
-		if ( 0 === (int) $post->post_parent ) {
+		return self::can_use_media_parent( (int) $post->post_parent );
+	}
+
+	/**
+	 * Allow unattached media or a visible, editable editorial parent.
+	 *
+	 * @param int $parent_id Proposed or existing parent.
+	 */
+	public static function can_use_media_parent( int $parent_id ): bool {
+		if ( 0 === $parent_id ) {
 			return true;
 		}
 
-		$parent = get_post( (int) $post->post_parent );
+		$parent = get_post( $parent_id );
 
 		return $parent instanceof \WP_Post && 'attachment' !== $parent->post_type && self::can_read_content( $parent );
 	}

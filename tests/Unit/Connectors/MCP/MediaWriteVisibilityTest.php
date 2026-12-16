@@ -44,6 +44,23 @@ final class MediaWriteVisibilityTest extends TestCase {
 		);
 	}
 
+	public function test_upload_parent_is_checked_before_processing_either_payload(): void {
+		$media                        = new MediaAbilities();
+		get_post( 12 )->post_password = 'synthetic';
+		foreach ( array( 12, 81, 999 ) as $parent ) {
+			foreach ( array( true, false ) as $preview ) {
+				$args = array(
+					'post_id' => $parent,
+					'dry_run' => $preview,
+				);
+				self::assertSame( 'forbidden', $media->upload_media( $args )['error'] );
+				self::assertSame( 'forbidden', $media->upload_image_data( $args )['error'] );
+			}
+		}
+		self::assertSame( 'invalid_url', $media->upload_media( array( 'post_id' => 11 ) )['error'] );
+		self::assertSame( 'invalid_url', $media->upload_media( array() )['error'] );
+	}
+
 	public function test_unreadable_current_parent_blocks_previews_and_writes_including_detach(): void {
 		require_once dirname( __DIR__, 3 ) . '/fixtures/safe-media-trash-stubs.php';
 		define( 'EMPTY_TRASH_DAYS', 30 );

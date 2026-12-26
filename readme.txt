@@ -293,7 +293,7 @@ Composer dependencies for production releases are installed with:
 * Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.
 * Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes.
 * Fixed the Learning tab so only the selected panel appears.
-* Updated the bundled JWT library to 5.6.2 and phpseclib to 3.0.59.
+* Updated the bundled JWT library to 5.6.2 and phpseclib to 3.0.60.
 
 = 0.8.3 =
 

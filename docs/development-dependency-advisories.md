@@ -2,6 +2,18 @@
 
 This register covers advisories in the Node.js dependency tree used for development and frontend asset builds. The production plugin ZIP excludes `node_modules`; built-asset exposure requires separate review. `npm audit --omit=dev` must remain at zero findings.
 
+## 0.9.0 synchronization with 0.8.4 — 2026-12-26
+
+On Node 24 and npm 11, the full lockfile audit after the DataViews update reported 25 distinct advisories. Compatible Axios, Hono, postcss-selector-parser and SemVer updates reduced the count to 20 across 27 affected records. The audit still fails. The critical finding concerns websocket-driver in development tooling. Keep the development server isolated from untrusted traffic. The remaining fixes require changes outside current dependency ranges. Verify upstream compatibility and rebuild before adopting them.
+
+| Locked package | Outstanding advisories |
+| --- | --- |
+| css-what 6.2.2 | [GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4) (moderate) [GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942) (moderate) [GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff) (moderate) |
+| domutils 3.2.2 | [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) (high) [GHSA-qx47-vpjg-465w](https://github.com/advisories/GHSA-qx47-vpjg-465w) (moderate) [GHSA-f3vc-4w2g-4762](https://github.com/advisories/GHSA-f3vc-4w2g-4762) (moderate) [GHSA-5pwf-qwq7-cwxj](https://github.com/advisories/GHSA-5pwf-qwq7-cwxj) (moderate) [GHSA-pvqx-4ghw-x6gp](https://github.com/advisories/GHSA-pvqx-4ghw-x6gp) (moderate) [GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (high) |
+| minimatch 10.2.6 | [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) (moderate) [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) (moderate) |
+| parse5 7.3.0 | [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) (high) |
+| websocket-driver 0.7.5 | [GHSA-c4gv-fww2-jp3r](https://github.com/advisories/GHSA-c4gv-fww2-jp3r) (high) [GHSA-v36f-rjg3-3v46](https://github.com/advisories/GHSA-v36f-rjg3-3v46) (critical) [GHSA-9g4r-f5gq-qjrr](https://github.com/advisories/GHSA-9g4r-f5gq-qjrr) (high) [GHSA-7487-9gcw-9w8w](https://github.com/advisories/GHSA-7487-9gcw-9w8w) (high) [GHSA-v674-7268-hvqh](https://github.com/advisories/GHSA-v674-7268-hvqh) (high) [GHSA-j7r2-xppq-m353](https://github.com/advisories/GHSA-j7r2-xppq-m353) (high) [GHSA-mxfr-rg9v-vp3c](https://github.com/advisories/GHSA-mxfr-rg9v-vp3c) (high) [GHSA-pgmr-8h6h-x8vv](https://github.com/advisories/GHSA-pgmr-8h6h-x8vv) (high) |
+
 ## 0.9.0 stabilization — 2026-12-12
 
 On Node 24/npm 11, `npm audit --package-lock-only --include=dev` went from 47 affected records (22 distinct advisories) to 42 (14 distinct: 1 critical, 7 high and 6 moderate). The full audit still fails. This is not an exception or a runtime exploitability claim.

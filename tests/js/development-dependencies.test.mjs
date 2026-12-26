@@ -19,13 +19,13 @@ const minimums = {
 	'@hono/node-server': '2.1.3',
 	'@modelcontextprotocol/sdk': '1.32.2',
 	'@puppeteer/browsers': '3.2.6',
-	axios: '1.20.0',
+	axios: '1.23.0',
 	colord: '2.9.4',
 	compression: '1.8.2',
 	'cross-spawn': '7.1.1',
 	'fast-uri': '3.1.9',
 	'follow-redirects': '1.16.2',
-	hono: '4.13.11',
+	hono: '4.13.26',
 	'http-proxy-middleware': '2.0.12',
 	'ip-address': '10.7.4',
 	joi: '18.3.1',
@@ -33,7 +33,7 @@ const minimums = {
 	'launch-editor': '2.14.2',
 	'markdown-it': '14.3.3',
 	moment: '2.31.0',
-	'postcss-selector-parser': '7.1.6',
+	'postcss-selector-parser': '7.2.1',
 	'proxy-addr': '2.0.8',
 	'puppeteer-core': '25.16.0',
 	qs: '6.16.1',
@@ -82,6 +82,13 @@ function assertPatchedCopies( packages ) {
 		}
 	}
 	assert.equal( copies( packages, 'sprintf-js' ).length, 0 );
+	for ( const [ path, entry ] of copies( packages, 'semver' ) ) {
+		const minimum = { 5: '5.7.3', 6: '6.3.2', 7: '7.8.6' }[
+			entry.version.split( '.' )[ 0 ]
+		];
+		assert.ok( minimum, `${ path } must retain a supported semver major` );
+		assertMinimum( entry.version, minimum, path );
+	}
 	for ( const [ path, entry ] of copies( packages, 'ws' ) ) {
 		const minimum = { 7: '7.5.14', 8: '8.23.0' }[
 			entry.version.split( '.' )[ 0 ]
@@ -119,7 +126,13 @@ test( 'every locked copy meets the development dependency security floors', () =
 } );
 
 test( 'installed tooling copies match the audited lockfile', () => {
-	const names = [ ...Object.keys( minimums ), 'body-parser', 'ws', 'zod' ];
+	const names = [
+		...Object.keys( minimums ),
+		'body-parser',
+		'semver',
+		'ws',
+		'zod',
+	];
 	for ( const name of names ) {
 		for ( const [ path, entry ] of copies( lock.packages, name ) ) {
 			const installed = JSON.parse(
@@ -146,10 +159,10 @@ test( 'installed tooling copies match the audited lockfile', () => {
 test( 'security floors reject a vulnerable nested copy and the unpatched sprintf chain', () => {
 	const packages = structuredClone( lock.packages );
 	packages[ 'node_modules/fixture/node_modules/axios' ] = {
-		version: '1.19.0',
+		version: '1.21.1',
 		dev: true,
 	};
-	assert.throws( () => assertPatchedCopies( packages ), /axios.*1\.20\.0/ );
+	assert.throws( () => assertPatchedCopies( packages ), /axios.*1\.23\.0/ );
 	delete packages[ 'node_modules/fixture/node_modules/axios' ];
 	packages[ 'node_modules/fixture/node_modules/sprintf-js' ] = {
 		version: '1.1.3',

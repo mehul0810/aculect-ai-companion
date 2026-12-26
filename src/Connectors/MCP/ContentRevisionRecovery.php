@@ -86,6 +86,9 @@ final class ContentRevisionRecovery extends AbstractAbilityService {
 		if ( ! $post instanceof \WP_Post || ! in_array( $post->post_type, array( 'post', 'page' ), true ) || ! in_array( $post->post_status, array( 'draft', 'pending', 'publish', 'private', 'future' ), true ) ) {
 			return $this->error( 'unsupported_post', 'Only existing posts and pages outside the trash are supported.' );
 		}
+		if ( ! ContentIntelligenceAccess::can_read_content( $post ) ) {
+			return $this->error( 'forbidden', 'This content is not available for revision inspection.' );
+		}
 		$type = get_post_type_object( $post->post_type );
 		if ( ! $type instanceof \WP_Post_Type || ( in_array( $post->post_status, array( 'publish', 'private', 'future' ), true ) && ! current_user_can( $type->cap->publish_posts ) ) ) {
 			return $this->error( 'forbidden', 'Publishing permission is required for live, private or scheduled content.' );

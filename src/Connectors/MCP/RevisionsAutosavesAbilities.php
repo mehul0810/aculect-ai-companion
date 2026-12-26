@@ -141,7 +141,7 @@ final class RevisionsAutosavesAbilities extends AbstractAbilityService {
 			return $this->error( 'unsupported_post_type', 'This post type is not available through Aculect AI Companion.' );
 		}
 
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		if ( ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to inspect revisions or autosaves for this content item.' );
 		}
 

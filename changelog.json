@@ -30,8 +30,21 @@
 		"Reliability": [
 			"Included versioned MCP Apps assets, including both reference pickers, and packaged core Skills in production-package verification.",
 			"Limited how much content indexing and log cleanup run at once. Unfinished work can retry without changing retention settings.",
-			"Updated phpseclib to 3.0.59 and lcobucci/jwt to 5.6.2. Release checks now verify packaged PHP dependencies against the lock file and check on-demand assets."
+			"Updated phpseclib to 3.0.60 and lcobucci/jwt to 5.6.2. Release checks now verify packaged PHP dependencies against the lock file and check on-demand assets."
 		]
+	},
+	"0.8.4": {
+		"date": "2026-12-16",
+		"New": [],
+		"Improved": [],
+		"Fixed": [
+			"Hardened access checks for content intelligence, media, comments and SEO metadata.",
+			"Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.",
+			"Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes.",
+			"Fixed the Learning tab so only the selected panel appears.",
+			"Updated the bundled JWT library to 5.6.2 and phpseclib to 3.0.60."
+		],
+		"Reliability": []
 	},
 	"0.8.3": {
 		"date": "2026-10-12",

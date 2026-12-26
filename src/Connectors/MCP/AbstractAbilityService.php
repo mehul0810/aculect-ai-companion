@@ -126,7 +126,7 @@ abstract class AbstractAbilityService {
 			return $this->error( 'invalid_image', 'Image must be an existing attachment.' );
 		}
 
-		if ( ! current_user_can( 'read_post', $attachment_id ) ) {
+		if ( ! ContentIntelligenceAccess::can_read_media( $attachment ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to use this media item.' );
 		}
 
@@ -325,7 +325,7 @@ abstract class AbstractAbilityService {
 	 * @return bool
 	 */
 	protected function can_read_post_type( \WP_Post_Type $post_type ): bool {
-		return current_user_can( $post_type->cap->edit_posts ) || ( $post_type->public && current_user_can( 'read' ) );
+		return current_user_can( $post_type->cap->edit_posts ) && ContentIntelligenceAccess::viewable_type( $post_type->name );
 	}
 
 	/**
@@ -411,9 +411,10 @@ abstract class AbstractAbilityService {
 	 * @return bool
 	 */
 	protected function can_read_comment( \WP_Comment $comment ): bool {
-		return current_user_can( 'moderate_comments' )
-			|| current_user_can( 'edit_comment', (int) $comment->comment_ID )
-			|| current_user_can( 'edit_post', (int) $comment->comment_post_ID );
+		$parent = get_post( (int) $comment->comment_post_ID );
+		return $parent instanceof \WP_Post && ContentIntelligenceAccess::viewable_type( $parent->post_type )
+			&& current_user_can( 'read_post', $parent->ID ) && ContentIntelligenceAccess::passes_visibility( $parent )
+			&& ( current_user_can( 'moderate_comments' ) || current_user_can( 'edit_comment', (int) $comment->comment_ID ) || current_user_can( 'edit_post', $parent->ID ) );
 	}
 
 	/**

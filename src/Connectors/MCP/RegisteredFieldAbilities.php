@@ -135,7 +135,7 @@ final class RegisteredFieldAbilities extends AbstractAbilityService {
 		if ( ! is_int( $id ) || $id < 1 ) {
 			return $this->error( 'invalid_post', 'Provide a positive post ID.' );
 		}
-		if ( ! current_user_can( 'read_post', $id ) || ! current_user_can( 'edit_post', $id ) ) {
+		if ( ! ContentIntelligenceAccess::can_read( $id ) ) {
 			return $this->error( 'forbidden', 'Reading and editing this post are required for registered field access.' );
 		}
 		$post = get_post( $id );

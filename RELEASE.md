@@ -13,13 +13,13 @@
 - Before WordPress.org deployment and in the post-release check, fetch `origin/main`, prove `git merge-base --is-ancestor <release-tag-commit> origin/main`, and confirm the tag (minus an optional `v` prefix), tagged plugin header, and main plugin header use the same version. If it fails, keep the train open as `mainline sync missing` and reconcile the sync before the next prerelease.
 
 ## Current Pre-1.0 Train
-- `0.8.3` is the latest published production release. Its tag points to `eb3c770d99f7f5db78c8e1fd981a57e4f9099c26` on `main`, and the production workflow reported a successful WordPress.org deployment on 2026-10-12.
+- `0.8.4` is the latest published production release. Its tag points to `8e1aba13ce33306c23aa84ca2a937eda08a6269c` on `main`, and the production workflow reported a successful WordPress.org deployment on 2026-12-26.
 - `0.9.0` is the active release candidate on `release/0.9.0`. Its changelog date is a candidate-preparation date, not evidence of beta or production publication.
 - `0.9.0-beta.1` was published on 2026-10-20 from `d4c874144b3b963ef5664d11b6de115b61d4288c`. Beta 2 is in preparation; see `docs/0.9.0-beta.2-release-notes.md`. As with the existing prerelease convention, plugin header, runtime constant, package metadata and readme target the base train (`0.9.0`). Beta 2 tagging and publication remain unapproved.
 - The candidate adds opt-in MCP Apps presentation, authenticated MCP Skills, site-local custom Skill administration, and read-only Agent Readiness diagnostics. The owner chose a private, schema-neutral Agent Skills discovery foundation for 0.9.0 and deferred the public index and experience to 1.0.0. Do not publish an experimental endpoint merely for a scanner mark.
 - Preserve the reviewed 0.8.2 final OAuth redirect boundary and 0.8.3 consent identity disclosures alongside the issuer, DCR, authorization, PKCE, token, refresh, revocation, scope, and client-storage contracts. Generic and native clients remain functional. Consent treats every registering client identity as unverified; a documented provider callback identifies only the return destination. Any failing OAuth contract blocks release, and a flow change needs separate explicit owner approval.
 - Cloudflare Bot Fight Mode and edge-metadata behavior must be tested by the owner with a beta on a suitable hostname. Local fixtures and a loopback WordPress site cannot claim Cloudflare compatibility. Record these as beta validation gaps; do not mark them passed or silently remove them from the 0.9.0 milestone.
-- Candidate package metadata may target `0.9.0`; production remains `0.8.3` until the owner explicitly approves the exact production merge, tag, and publication workflow. Never imply that a planned date or candidate metadata means production was released.
+- Candidate package metadata may target `0.9.0`; production remains `0.8.4` until the owner explicitly approves the exact production merge, tag, and publication workflow. Never imply that a planned date or candidate metadata means production was released.
 
 ## Beta 2 Preparation Gates
 

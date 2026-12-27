@@ -19,8 +19,21 @@ require_once dirname( __DIR__, 3 ) . '/fixtures/site-workflow-stubs.php';
  */
 final class SiteEditorAbilitiesTest extends TestCase {
 
+	private mixed $previous_posts = null;
+
 	protected function setUp(): void {
 		parent::setUp();
+		$this->previous_posts = $GLOBALS['aculect_ai_companion_test_posts'] ?? null;
+		$GLOBALS['aculect_ai_companion_test_posts'] = array(
+			123 => new \WP_Post(
+				array(
+					'ID'          => 123,
+					'post_type'   => 'wp_template_part',
+					'post_status' => 'publish',
+				)
+			),
+		);
+
 
 		$GLOBALS['aculect_ai_companion_test_options']             = array();
 		$GLOBALS['aculect_ai_companion_test_denied_caps']         = array();
@@ -118,6 +131,12 @@ final class SiteEditorAbilitiesTest extends TestCase {
 		$GLOBALS['aculect_ai_companion_test_global_styles']   = array();
 		$GLOBALS['aculect_ai_companion_test_block_templates'] = array();
 
+		if ( null === $this->previous_posts ) {
+			unset( $GLOBALS['aculect_ai_companion_test_posts'] );
+		} else {
+			$GLOBALS['aculect_ai_companion_test_posts'] = $this->previous_posts;
+		}
+
 		parent::tearDown();
 	}
 
@@ -147,6 +166,13 @@ final class SiteEditorAbilitiesTest extends TestCase {
 		self::assertStringContainsString( '<!-- wp:site-title /-->', $result['content'] );
 		self::assertSame( 'Serialized WordPress block markup.', $result['content_guidance']['format'] );
 		self::assertContains( 'core/html', $result['content_guidance']['never_use'] );
+	}
+
+	public function test_protected_database_template_is_not_returned(): void {
+		$GLOBALS['aculect_ai_companion_test_posts'][123]->post_password = 'fixture-only';
+		$result = ( new SiteEditorAbilities() )->get_template_part( array( 'slug' => 'header' ) );
+		self::assertSame( 'not_found', $result['error'] );
+		self::assertArrayNotHasKey( 'content', $result );
 	}
 
 	public function test_refresh_context_stores_plugin_owned_snapshot(): void {

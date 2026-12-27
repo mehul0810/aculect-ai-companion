@@ -41,6 +41,8 @@ final class ContentAuthorizationTest extends TestCase {
 
 	public function test_password_protection_covers_get_locators_and_both_collection_projections(): void {
 		$abilities = new ContentAbilities();
+		self::assertSame( array(), $abilities->get_item( 124 ), 'Raw editorial content requires edit access even for public posts.' );
+		$GLOBALS['aculect_ai_companion_test_capability_callback'] = static fn(): bool => true;
 		self::assertSame( array(), $abilities->get_item( 123 ) );
 		foreach ( array( 'compact', 'full' ) as $context ) {
 			$result = $abilities->list_items( array( 'context' => $context ) );
@@ -58,8 +60,10 @@ final class ContentAuthorizationTest extends TestCase {
 		self::assertStringNotContainsString( 'Protected excerpt', (string) wp_json_encode( $result ) );
 	}
 
-	public function test_editor_can_read_protected_content_but_edit_capability_does_not_replace_read(): void {
+	public function test_edit_capability_does_not_replace_password_or_read_access(): void {
 		$GLOBALS['aculect_ai_companion_test_capability_callback'] = static fn(): bool => true;
+		self::assertSame( array(), ( new ContentAbilities() )->get_item( 123 ) );
+		$GLOBALS['aculect_ai_companion_test_posts'][123]->post_password = '';
 		self::assertSame( 'Protected body', ( new ContentAbilities() )->get_item( 123 )['content'] );
 		$GLOBALS['aculect_ai_companion_test_capability_callback'] = static fn( string $cap ): bool => 'read_post' !== $cap;
 		self::assertSame( array(), ( new ContentAbilities() )->get_item( 123 ) );

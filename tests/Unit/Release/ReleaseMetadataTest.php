@@ -46,6 +46,7 @@ final class ReleaseMetadataTest extends TestCase {
 		self::assertSame( self::EXPECTED_VERSION, $release_version );
 		self::assertArrayHasKey( $release_version, $log );
 		self::assertSame( '2026-09-29', $log[ $release_version ]['date'] ?? '' );
+		self::assertSame( '2026-12-16', $log['0.8.4']['date'] ?? '' );
 		self::assertSame( '2026-10-12', $log['0.8.3']['date'] ?? '' );
 		self::assertSame( '2026-10-07', $log['0.8.2']['date'] ?? '' );
 		self::assertSame( '2026-09-23', $log['0.8.1']['date'] ?? '' );
@@ -71,11 +72,11 @@ final class ReleaseMetadataTest extends TestCase {
 		self::assertStringContainsString( "= 0.8.0 =\n\nExisting OAuth clients are issuer-bound in resumable batches.", $readme );
 		self::assertStringContainsString( 'Registration and credential issuance stay unavailable until verified.', $readme );
 		self::assertStringContainsString( 'Changing the external site URL does not rebind credentials and may require reconnecting assistants.', $readme );
-		self::assertStringContainsString( '`0.8.3` is the latest published production release. Its tag points to `eb3c770d99f7f5db78c8e1fd981a57e4f9099c26` on `main`', $governance );
+		self::assertStringContainsString( '`0.8.4` is the latest published production release. Its tag points to `8e1aba13ce33306c23aa84ca2a937eda08a6269c` on `main`', $governance );
 		self::assertStringContainsString( '`0.9.0` is the active release candidate on `release/0.9.0`.', $governance );
 		self::assertStringContainsString( 'Preserve the reviewed 0.8.2 final OAuth redirect boundary and 0.8.3 consent identity disclosures', $governance );
 		self::assertStringContainsString( 'Consent treats every registering client identity as unverified; a documented provider callback identifies only the return destination.', $governance );
-		self::assertStringContainsString( 'production remains `0.8.3` until the owner explicitly approves the exact production merge, tag, and publication workflow.', $governance );
+		self::assertStringContainsString( 'production remains `0.8.4` until the owner explicitly approves the exact production merge, tag, and publication workflow.', $governance );
 		self::assertStringContainsString( 'Never imply that a planned date or candidate metadata means production was released.', $governance );
 		self::assertStringContainsString( 'Cloudflare Bot Fight Mode and edge-metadata behavior must be tested by the owner with a beta', $governance );
 		self::assertStringContainsString( 'Candidate package metadata may target `0.9.0`', $governance );

@@ -389,8 +389,8 @@ final class ContentWorkflowAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	private function merged_section_document( int $post_id, mixed $section_map ): array {
-		if ( function_exists( 'current_user_can' ) && ! current_user_can( 'edit_post', $post_id ) ) {
-			return $this->workflow_error( 'forbidden', 'You do not have permission to update this content item.' );
+		if ( ! ContentIntelligenceAccess::can_read( $post_id ) ) {
+			return $this->workflow_error( 'forbidden', 'You do not have permission to inspect this content item.' );
 		}
 
 		$post = function_exists( 'get_post' ) ? get_post( $post_id ) : null;

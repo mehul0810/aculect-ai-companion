@@ -41,7 +41,7 @@ final class ContentMediaWorkflowAbilities extends AbstractAbilityService {
 			return $this->workflow_error( 'not_found', 'Content item not found.' );
 		}
 
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		if ( ! ContentIntelligenceAccess::can_use_media_parent( $post_id ) ) {
 			return $this->workflow_error( 'forbidden', 'You do not have permission to update this content item.' );
 		}
 
@@ -66,6 +66,9 @@ final class ContentMediaWorkflowAbilities extends AbstractAbilityService {
 		$attachment_id = absint( $image['attachment_id'] ?? $image['id'] ?? 0 );
 		$validation    = $this->validated_image_attachment_id( $attachment_id );
 		if ( is_array( $validation ) ) {
+			if ( 'attachment_id' !== $source_type && $attachment_id > 0 ) {
+				return $this->incomplete_upload( $attachment_id );
+			}
 			return $this->workflow_error(
 				(string) $validation['error'],
 				(string) ( $validation['message'] ?? 'Image attachment is invalid.' ),
@@ -75,6 +78,9 @@ final class ContentMediaWorkflowAbilities extends AbstractAbilityService {
 
 		$apply = $this->apply_target( $post, $validation, $target, $block_type, $placement, $args );
 		if ( isset( $apply['error'] ) ) {
+			if ( 'attachment_id' !== $source_type ) {
+				return $this->incomplete_upload( $attachment_id );
+			}
 			return $this->workflow_error(
 				(string) $apply['error'],
 				(string) ( $apply['message'] ?? 'Image could not be applied to content.' ),
@@ -100,6 +106,23 @@ final class ContentMediaWorkflowAbilities extends AbstractAbilityService {
 			'content'       => $apply,
 			'edit_url'      => $this->edit_url( (int) $post->ID ),
 			'next_actions'  => array( 'Review the updated post in the WordPress editor before publishing.' ),
+		);
+	}
+
+	/**
+	 * Keep a completed upload terminal even when the content step fails.
+	 *
+	 * @param int $attachment_id Created attachment.
+	 * @return array<string, mixed>
+	 */
+	private function incomplete_upload( int $attachment_id ): array {
+		return $this->workflow_error(
+			'partial_write',
+			'Image uploaded. Check the content before attempting to apply the image again.',
+			array(
+				'terminal'      => true,
+				'attachment_id' => $attachment_id,
+			)
 		);
 	}
 

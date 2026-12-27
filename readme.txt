@@ -199,7 +199,15 @@ The installable ZIP includes built assets and production PHP dependencies. For s
 * Corrected indexed content searches and avoided repeating the same lookup when no match is found.
 * Included versioned MCP Apps assets, including both reference pickers, and packaged core Skills in production-package verification.
 * Limited how much content indexing and log cleanup run at once. Unfinished work can retry without changing retention settings.
-* Updated phpseclib to 3.0.59 and lcobucci/jwt to 5.6.2. Release checks now verify packaged PHP dependencies against the lock file and check on-demand assets.
+* Updated phpseclib to 3.0.60 and lcobucci/jwt to 5.6.2. Release checks now verify packaged PHP dependencies against the lock file and check on-demand assets.
+
+= 0.8.4 =
+
+* Hardened access checks for content intelligence, media, comments and SEO metadata.
+* Restored discovery of existing Core abilities on WordPress 7.2 without enabling new Core abilities by default.
+* Preserved navigation spacer markup when WordPress 7.2 only reorders HTML attributes.
+* Fixed the Learning tab so only the selected panel appears.
+* Updated the bundled JWT library to 5.6.2 and phpseclib to 3.0.60.
 
 = 0.8.3 =
 
@@ -416,6 +424,10 @@ The installable ZIP includes built assets and production PHP dependencies. For s
 = 0.9.0 =
 
 Adds opt-in MCP Apps presentation and authenticated MCP Skills. Existing OAuth connections and text-only MCP clients retain their established behavior; visual responses depend on host support and the site opt-in.
+
+= 0.8.4 =
+
+Security maintenance update.
 
 = 0.8.3 =
 

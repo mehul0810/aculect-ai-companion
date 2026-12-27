@@ -141,7 +141,7 @@ final class SiteStructureDiscoveryAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	private function map_reusable_block( \WP_Post $post, bool $include_preview ): array {
-		if ( ! current_user_can( 'read_post', (int) $post->ID ) ) {
+		if ( ! ContentIntelligenceAccess::can_read_editorial_record( $post ) ) {
 			return array();
 		}
 

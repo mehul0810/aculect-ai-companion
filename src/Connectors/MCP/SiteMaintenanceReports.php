@@ -85,7 +85,7 @@ final class SiteMaintenanceReports extends AbstractAbilityService {
 
 		$findings = array();
 		foreach ( $this->query_posts( $query ) as $post ) {
-			if ( ! $post instanceof \WP_Post || ! current_user_can( 'read_post', $post->ID ) ) {
+			if ( ! $post instanceof \WP_Post || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 				continue;
 			}
 
@@ -152,7 +152,7 @@ final class SiteMaintenanceReports extends AbstractAbilityService {
 
 		$findings = array();
 		foreach ( $this->query_posts( $query ) as $post ) {
-			if ( ! $post instanceof \WP_Post || ! current_user_can( 'read_post', $post->ID ) ) {
+			if ( ! $post instanceof \WP_Post || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
 				continue;
 			}
 

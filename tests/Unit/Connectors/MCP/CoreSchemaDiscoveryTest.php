@@ -20,12 +20,26 @@ use PHPUnit\Framework\TestCase;
  */
 final class CoreSchemaDiscoveryTest extends TestCase {
 
+	/**
+	 * The reduced schema omits drafts. Restore the surrounding registry so
+	 * later tests can still discover draft synced patterns in any order.
+	 *
+	 * @var array<string, object>
+	 */
+	private array $original_statuses;
+
+	protected function tearDown(): void {
+		$GLOBALS['aculect_ai_companion_test_post_statuses'] = $this->original_statuses;
+		parent::tearDown();
+	}
+
 	protected function setUp(): void {
 		parent::setUp();
+		$this->original_statuses = $GLOBALS['aculect_ai_companion_test_post_statuses'];
 
-		$GLOBALS['aculect_ai_companion_test_options']         = array();
-		$GLOBALS['aculect_ai_companion_test_current_user_id'] = 1;
-		$GLOBALS['aculect_ai_companion_test_users']           = array(
+		$GLOBALS['aculect_ai_companion_test_options']            = array();
+		$GLOBALS['aculect_ai_companion_test_current_user_id']    = 1;
+		$GLOBALS['aculect_ai_companion_test_users']              = array(
 			1 => (object) array(
 				'ID'           => 1,
 				'roles'        => array( 'administrator' ),
@@ -33,9 +47,15 @@ final class CoreSchemaDiscoveryTest extends TestCase {
 				'user_login'   => 'ada',
 			),
 		);
-		$GLOBALS['aculect_ai_companion_test_denied_caps']     = array();
-		$GLOBALS['aculect_ai_companion_test_post_types']      = array(
-			'post'    => new \WP_Post_Type( 'post', array( 'label' => 'Posts', 'rest_base' => 'posts' ) ),
+		$GLOBALS['aculect_ai_companion_test_denied_caps']        = array();
+		$GLOBALS['aculect_ai_companion_test_post_types']         = array(
+			'post'    => new \WP_Post_Type(
+				'post',
+				array(
+					'label'     => 'Posts',
+					'rest_base' => 'posts',
+				)
+			),
 			'book'    => new \WP_Post_Type(
 				'book',
 				array(
@@ -49,25 +69,69 @@ final class CoreSchemaDiscoveryTest extends TestCase {
 					),
 				)
 			),
-			'private' => new \WP_Post_Type( 'private', array( 'public' => false, 'show_ui' => false, 'show_in_rest' => false ) ),
+			'private' => new \WP_Post_Type(
+				'private',
+				array(
+					'public'       => false,
+					'show_ui'      => false,
+					'show_in_rest' => false,
+				)
+			),
 		);
-		$GLOBALS['aculect_ai_companion_test_taxonomies']      = array(
-			'category'   => new \WP_Taxonomy( 'category', array( 'label' => 'Categories', 'hierarchical' => true, 'rest_base' => 'categories', 'object_type' => array( 'post', 'book' ) ) ),
-			'book_genre' => new \WP_Taxonomy( 'book_genre', array( 'label' => 'Book Genres', 'rest_base' => 'book-genres', 'object_type' => array( 'book' ) ) ),
+		$GLOBALS['aculect_ai_companion_test_taxonomies']         = array(
+			'category'   => new \WP_Taxonomy(
+				'category',
+				array(
+					'label'        => 'Categories',
+					'hierarchical' => true,
+					'rest_base'    => 'categories',
+					'object_type'  => array( 'post', 'book' ),
+				)
+			),
+			'book_genre' => new \WP_Taxonomy(
+				'book_genre',
+				array(
+					'label'       => 'Book Genres',
+					'rest_base'   => 'book-genres',
+					'object_type' => array( 'book' ),
+				)
+			),
 		);
-		$GLOBALS['aculect_ai_companion_test_post_statuses']   = array(
-			'publish' => (object) array( 'name' => 'publish', 'label' => 'Published', 'public' => true, 'private' => false, 'protected' => false, 'internal' => false, 'show_in_admin_all_list' => true ),
-			'private' => (object) array( 'name' => 'private', 'label' => 'Private', 'public' => false, 'private' => true, 'protected' => false, 'internal' => false, 'show_in_admin_all_list' => true ),
+		$GLOBALS['aculect_ai_companion_test_post_statuses']      = array(
+			'publish' => (object) array(
+				'name'                   => 'publish',
+				'label'                  => 'Published',
+				'public'                 => true,
+				'private'                => false,
+				'protected'              => false,
+				'internal'               => false,
+				'show_in_admin_all_list' => true,
+			),
+			'private' => (object) array(
+				'name'                   => 'private',
+				'label'                  => 'Private',
+				'public'                 => false,
+				'private'                => true,
+				'protected'              => false,
+				'internal'               => false,
+				'show_in_admin_all_list' => true,
+			),
 		);
 		$GLOBALS['aculect_ai_companion_test_post_type_supports'] = array(
 			'post' => array( 'title', 'editor', 'excerpt', 'thumbnail', 'author', 'revisions' ),
 			'book' => array( 'title', 'editor', 'thumbnail' ),
 		);
-		$GLOBALS['aculect_ai_companion_test_rest_routes']     = array(
+		$GLOBALS['aculect_ai_companion_test_rest_routes']        = array(
 			'/wp/v2/posts'                             => array(
 				array(
-					'methods' => array( 'GET' => true, 'POST' => true ),
-					'args'    => array( 'search' => array(), 'status' => array() ),
+					'methods' => array(
+						'GET'  => true,
+						'POST' => true,
+					),
+					'args'    => array(
+						'search' => array(),
+						'status' => array(),
+					),
 				),
 			),
 			'/wp/v2/posts/(?P<parent>[\d]+)/revisions' => array( array( 'methods' => 'GET' ) ),

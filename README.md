@@ -129,6 +129,7 @@ Admins can enable or disable optional abilities from `AI Companion > Abilities` 
 ### Media
 
 - List media library attachments with pagination.
+- Audit visible media in windows of up to 500 attachments. For older files pass `bounds.next_before_id` as `before_id` and start at page 1. See [scan limits and verification](docs/0.9.0-stabilization.md) before acting on usage estimates.
 - Upload media from a public URL with server-side request checks.
 
 ### Site Information

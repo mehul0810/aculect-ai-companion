@@ -133,11 +133,12 @@ final class MediaAbilities extends AbstractAbilityService {
 			$status_filter = 'all';
 		}
 
-		$attachments = $this->readable_editable_attachments( $args );
-		$total       = count( $attachments );
-		$usage       = $content_scan_limit > 0 ? $this->attachment_usage_map( $attachments, $content_scan_limit ) : array();
-		$items       = array();
-		$summary     = array(
+		$attachment_window = $this->readable_editable_attachment_window( $args );
+		$attachments       = $attachment_window['items'];
+		$total             = count( $attachments );
+		$usage             = $content_scan_limit > 0 ? $this->attachment_usage_map( $attachments, $content_scan_limit ) : array();
+		$items             = array();
+		$summary           = array(
 			'total_scanned'    => $total,
 			'attached'         => 0,
 			'unattached'       => 0,
@@ -168,6 +169,12 @@ final class MediaAbilities extends AbstractAbilityService {
 				'attachments_considered' => $total,
 				'content_scan_limit'     => $content_scan_limit,
 				'content_scan_truncated' => ( $usage['__scanned_posts'] ?? 0 ) >= $content_scan_limit && $content_scan_limit > 0,
+				'window_limit'           => MediaAuditWindow::MAX_SIZE,
+				'before_id'              => $attachment_window['before_id'],
+				'newest_id'              => $attachment_window['newest_id'],
+				'oldest_id'              => $attachment_window['oldest_id'],
+				'has_more'               => $attachment_window['has_more'],
+				'next_before_id'         => $attachment_window['next_before_id'],
 			),
 			'safety'       => array(
 				'read_only'                 => true,
@@ -635,16 +642,17 @@ final class MediaAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Return attachments the current user can read and edit.
+	 * Return one bounded attachment window and its continuation state.
 	 *
 	 * @param array<string, mixed> $args Audit arguments.
-	 * @return list<\WP_Post>
+	 * @return array{items:list<\WP_Post>,before_id:int|null,newest_id:int|null,oldest_id:int|null,has_more:bool|null,next_before_id:int|null}
 	 */
-	private function readable_editable_attachments( array $args ): array {
-		$query = array(
+	private function readable_editable_attachment_window( array $args ): array {
+		$before_id = absint( $args['before_id'] ?? 0 );
+		$query     = array(
 			'post_type'              => 'attachment',
 			'post_status'            => $this->statuses_from_args( $args, array( 'inherit' ) ),
-			'posts_per_page'         => self::MEDIA_AUDIT_MAX_PER_PAGE * 5,
+			'posts_per_page'         => MediaAuditWindow::MAX_SIZE + 1,
 			'perm'                   => 'readable',
 			'orderby'                => 'ID',
 			'order'                  => 'DESC',
@@ -663,29 +671,74 @@ final class MediaAbilities extends AbstractAbilityService {
 			$query['post_parent'] = absint( $args['parent_id'] );
 		}
 
-		$posts = function_exists( 'get_posts' ) ? get_posts( $query ) : array();
+		$is_visible = function ( \WP_Post $post ) use ( $query ): bool {
+			if ( 'attachment' !== $post->post_type || ! in_array( $post->post_status, (array) $query['post_status'], true ) ) {
+				return false;
+			}
+			if ( isset( $query['post_parent'] ) && (int) $query['post_parent'] !== (int) $post->post_parent ) {
+				return false;
+			}
+			if ( isset( $query['post_mime_type'] ) && ! $this->mime_matches_filter( $post->post_mime_type, (string) $query['post_mime_type'] ) ) {
+				return false;
+			}
 
-		return array_values(
-			array_filter(
-				$posts,
-				function ( mixed $post ) use ( $query ): bool {
-					if ( ! $post instanceof \WP_Post || 'attachment' !== $post->post_type ) {
-						return false;
-					}
-					if ( ! in_array( $post->post_status, (array) $query['post_status'], true ) ) {
-						return false;
-					}
-					if ( isset( $query['post_parent'] ) && (int) $query['post_parent'] !== (int) $post->post_parent ) {
-						return false;
-					}
-					if ( isset( $query['post_mime_type'] ) && ! $this->mime_matches_filter( $post->post_mime_type, (string) $query['post_mime_type'] ) ) {
-						return false;
-					}
+			return ContentIntelligenceAccess::can_read_media( $post );
+		};
 
-					return ContentIntelligenceAccess::can_read_media( $post );
-				}
-			)
+		return MediaAuditWindow::scan(
+			$before_id,
+			fn ( int $cursor ): array => $this->query_attachment_window( $query, $cursor ),
+			$is_visible
 		);
+	}
+
+	/**
+	 * Query one attachment window, applying the additive ID cursor when available.
+	 *
+	 * @param array<string, mixed> $query     Attachment query.
+	 * @param int                  $before_id Exclusive upper ID bound.
+	 * @return list<\WP_Post>
+	 */
+	private function query_attachment_window( array $query, int $before_id ): array {
+		if ( ! function_exists( 'get_posts' ) ) {
+			return array();
+		}
+
+		if ( $before_id <= 0 || ! function_exists( 'add_filter' ) || ! function_exists( 'remove_filter' ) || ! isset( $GLOBALS['wpdb'] ) || ! is_object( $GLOBALS['wpdb'] ) ) {
+			return $this->filter_attachment_posts( get_posts( $query ) );
+		}
+
+		$wpdb = $GLOBALS['wpdb'];
+		if ( ! isset( $wpdb->posts ) || ! is_string( $wpdb->posts ) || '' === $wpdb->posts || ! method_exists( $wpdb, 'prepare' ) ) {
+			return $this->filter_attachment_posts( get_posts( $query ) );
+		}
+
+		$query_marker                        = 'aculect_media_audit_before_' . $before_id;
+		$query['aculect_media_audit_cursor'] = $query_marker;
+		$where_filter                        = static function ( string $where, mixed $query_object ) use ( $wpdb, $before_id, $query_marker ): string {
+			if ( ! $query_object instanceof \WP_Query || $query_object->get( 'aculect_media_audit_cursor' ) !== $query_marker ) {
+				return $where;
+			}
+
+			return $where . $wpdb->prepare( " AND {$wpdb->posts}.ID < %d", $before_id );
+		};
+		add_filter( 'posts_where', $where_filter, 10, 2 );
+		$query['suppress_filters'] = false;
+		try {
+			return $this->filter_attachment_posts( get_posts( $query ) );
+		} finally {
+			remove_filter( 'posts_where', $where_filter, 10 );
+		}
+	}
+
+	/**
+	 * Keep query results typed before window sorting and access checks.
+	 *
+	 * @param array<int,mixed> $posts Query results.
+	 * @return list<\WP_Post>
+	 */
+	private function filter_attachment_posts( array $posts ): array {
+		return array_values( array_filter( $posts, static fn ( mixed $post ): bool => $post instanceof \WP_Post ) );
 	}
 
 	/**
@@ -704,10 +757,14 @@ final class MediaAbilities extends AbstractAbilityService {
 		}
 
 		$attachments_by_id = array();
+		$urls_to_ids       = array();
 		foreach ( $attachments as $attachment ) {
-			$attachments_by_id[ (int) $attachment->ID ] = array(
-				'url' => (string) wp_get_attachment_url( (int) $attachment->ID ),
-			);
+			$attachment_id                       = (int) $attachment->ID;
+			$url                                 = (string) wp_get_attachment_url( $attachment_id );
+			$attachments_by_id[ $attachment_id ] = array( 'url' => $url );
+			if ( '' !== $url ) {
+				$urls_to_ids[ $url ][] = $attachment_id;
+			}
 		}
 
 		$posts = get_posts(
@@ -730,12 +787,8 @@ final class MediaAbilities extends AbstractAbilityService {
 			}
 
 			++$scanned_posts;
-			foreach ( $attachments_by_id as $attachment_id => $attachment_data ) {
-				$matches = $this->attachment_matches_content( $attachment_id, (string) $attachment_data['url'], $post );
-				if ( array() === $matches ) {
-					continue;
-				}
-
+			$post_matches = MediaAuditUsage::matches( $post, $attachments_by_id, $urls_to_ids );
+			foreach ( $post_matches as $attachment_id => $matches ) {
 				$map[ $attachment_id ] = array_merge(
 					$map[ $attachment_id ] ?? array(),
 					array(
@@ -854,37 +907,6 @@ final class MediaAbilities extends AbstractAbilityService {
 			'status' => $parent->post_status,
 			'link'   => get_permalink( $parent ),
 		);
-	}
-
-	/**
-	 * Return evidence that an attachment likely appears in post content.
-	 *
-	 * @param int      $attachment_id Attachment ID.
-	 * @param string   $source_url    Public attachment URL.
-	 * @param \WP_Post $post          Content post.
-	 * @return list<string>
-	 */
-	private function attachment_matches_content( int $attachment_id, string $source_url, \WP_Post $post ): array {
-		$content = (string) $post->post_content;
-		if ( '' === $content ) {
-			return array();
-		}
-
-		$matches = array();
-		if ( str_contains( $content, 'wp-image-' . $attachment_id ) ) {
-			$matches[] = 'wp_image_class';
-		}
-		if ( str_contains( $content, '"id":' . $attachment_id ) || str_contains( $content, '"id": ' . $attachment_id ) ) {
-			$matches[] = 'block_attribute_id';
-		}
-		if ( '' !== $source_url && str_contains( $content, $source_url ) ) {
-			$matches[] = 'source_url';
-		}
-		if ( (int) get_post_thumbnail_id( $post ) === $attachment_id ) {
-			$matches[] = 'featured_media';
-		}
-
-		return array_values( array_unique( $matches ) );
 	}
 
 	/**

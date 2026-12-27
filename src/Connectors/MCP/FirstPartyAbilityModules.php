@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Aculect\AICompanion\Connectors\MCP;
 
 use Aculect\AICompanion\Connectors\MCP\Modules\FixedWorkflowAbilityModules;
+use Aculect\AICompanion\Connectors\MCP\Modules\NavigationDiscoveryModules;
 use Closure;
 use RuntimeException;
 
@@ -12,6 +13,8 @@ use RuntimeException;
  * Builds first-party MCP ability modules.
  */
 final class FirstPartyAbilityModules {
+	use CollectionSchemaFields;
+
 	private const MAX_SERIALIZED_CONTENT_BYTES = 300000;
 	private readonly AbilityModuleFactory $module_factory;
 
@@ -224,36 +227,7 @@ final class FirstPartyAbilityModules {
 				static fn ( array $args ): array => ( new AdminMenuAbilities() )->list_settings( $args )
 			),
 			...array_values( ( new \Aculect\AICompanion\Connectors\MCP\Modules\NavigationItemAbilityModules( $this->module_factory ) )->all() ),
-			$this->module(
-				'navigation.list_menus',
-				'List Navigation Menus',
-				'List readable classic menus and wp_navigation entities with clear source markers, bounded counts, and no write capability.',
-				'Navigation Intelligence',
-				'content:read',
-				true,
-				$this->navigation_menus_schema(),
-				static fn ( array $args ): array => ( new NavigationMenuDiscoveryAbilities() )->list_menus( $args )
-			),
-			$this->module(
-				'navigation.list_locations',
-				'List Navigation Locations',
-				'List registered classic menu locations and assignments for classic or hybrid themes. This is read-only discovery. To assign or unassign an existing menu, use navigation.read_location_context then navigation.assign_location with fresh expected_state and explicit confirmation.',
-				'Navigation Intelligence',
-				'content:read',
-				true,
-				$this->navigation_locations_schema(),
-				static fn ( array $args ): array => ( new NavigationMenuDiscoveryAbilities() )->list_locations( $args )
-			),
-			$this->module(
-				'navigation.list_items',
-				'List Navigation Items',
-				'List readable classic menu items or bounded block-navigation items for one menu, location, or wp_navigation entity. This inventory is read-only and never rewrites serialized navigation markup.',
-				'Navigation Intelligence',
-				'content:read',
-				true,
-				$this->navigation_items_schema(),
-				static fn ( array $args ): array => ( new NavigationMenuDiscoveryAbilities() )->list_items( $args )
-			),
+			...( new NavigationDiscoveryModules( $this->module_factory ) )->all(),
 			$this->module(
 				'content_index.refresh_batch',
 				'Refresh Content Intelligence Index',
@@ -752,7 +726,12 @@ final class FirstPartyAbilityModules {
 				$this->object_schema(
 					array(
 						'page'               => $this->page_schema(),
-						'per_page'           => $this->per_page_schema( 100, 'Media audit items per page. Defaults to 20.' ),
+						'per_page'           => $this->per_page_schema( 100, 'Media audit items per page in the current scan window. Defaults to 20.' ),
+						'before_id'          => array(
+							'type'        => 'integer',
+							'minimum'     => 1,
+							'description' => 'Continue with attachments below this ID. Restart page numbering at 1 for a new window.',
+						),
 						'type'               => array(
 							'type'        => 'string',
 							'description' => 'Attachment family such as image, audio, video, or application.',
@@ -1157,28 +1136,6 @@ final class FirstPartyAbilityModules {
 	}
 
 	/**
-	 * Build an object schema.
-	 *
-	 * @param array<string, mixed> $properties Schema properties.
-	 * @param array                $required   Required property names.
-	 * @phpstan-param list<string> $required
-	 * @return array<string, mixed>
-	 */
-	private function object_schema( array $properties, array $required = array() ): array {
-		$schema = array(
-			'type'                 => 'object',
-			'properties'           => $properties,
-			'additionalProperties' => false,
-		);
-
-		if ( array() !== $required ) {
-			$schema['required'] = $required;
-		}
-
-		return $schema;
-	}
-
-	/**
 	 * Build an empty object schema.
 	 *
 	 * @return array<string, mixed>
@@ -1332,49 +1289,6 @@ final class FirstPartyAbilityModules {
 			'description' => $description,
 			'items'       => array( 'type' => 'string' ),
 			'maxItems'    => $max_items,
-		);
-	}
-
-	/**
-	 * Build a bounded page-number schema.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function page_schema(): array {
-		return array(
-			'type'        => 'integer',
-			'minimum'     => 1,
-			'description' => 'One-based page number. Defaults to 1.',
-		);
-	}
-
-	/**
-	 * Build a bounded per-page schema.
-	 *
-	 * @param int    $maximum     Maximum value accepted by the handler.
-	 * @param string $description Schema description.
-	 * @return array<string, mixed>
-	 */
-	private function per_page_schema( int $maximum, string $description ): array {
-		return array(
-			'type'        => 'integer',
-			'minimum'     => 1,
-			'maximum'     => $maximum,
-			'description' => $description,
-		);
-	}
-
-	/**
-	 * Build a compact/full response context schema.
-	 *
-	 * @param string $description Schema description.
-	 * @return array<string, mixed>
-	 */
-	private function context_schema( string $description ): array {
-		return array(
-			'type'        => 'string',
-			'enum'        => array( 'compact', 'full' ),
-			'description' => $description,
 		);
 	}
 
@@ -2249,86 +2163,6 @@ final class FirstPartyAbilityModules {
 					'type'        => 'string',
 					'description' => 'Optional search term for registered setting name, group, or description.',
 				),
-			)
-		);
-	}
-
-	/**
-	 * Build navigation menu listing schema.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function navigation_menus_schema(): array {
-		return $this->object_schema(
-			array(
-				'source_type' => array(
-					'type'        => 'string',
-					'enum'        => array( 'all', 'classic_menu', 'wp_navigation' ),
-					'description' => 'Optional navigation source filter. Defaults to all.',
-				),
-				'search'      => array(
-					'type'        => 'string',
-					'description' => 'Optional search term for menu name, title, slug, or source marker.',
-				),
-				'page'        => $this->page_schema(),
-				'per_page'    => $this->per_page_schema( 100, 'Menus per page. Defaults to 20.' ),
-				'context'     => $this->context_schema( 'Use compact for inventory or full for bounded structure summaries. Defaults to compact.' ),
-			)
-		);
-	}
-
-	/**
-	 * Build navigation location listing schema.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function navigation_locations_schema(): array {
-		return $this->object_schema(
-			array(
-				'search'        => array(
-					'type'        => 'string',
-					'description' => 'Optional search term for location slug, label, or assigned menu name.',
-				),
-				'assigned_only' => array(
-					'type'        => 'boolean',
-					'description' => 'Return only assigned classic locations.',
-				),
-				'page'          => $this->page_schema(),
-				'per_page'      => $this->per_page_schema( 100, 'Locations per page. Defaults to 20.' ),
-			)
-		);
-	}
-
-	/**
-	 * Build navigation item listing schema.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function navigation_items_schema(): array {
-		return $this->object_schema(
-			array(
-				'source_type'   => array(
-					'type'        => 'string',
-					'enum'        => array( 'classic_menu', 'classic_location', 'wp_navigation' ),
-					'description' => 'Optional explicit source type for the requested target.',
-				),
-				'menu_id'       => array(
-					'type'        => 'integer',
-					'minimum'     => 1,
-					'description' => 'Classic menu term ID.',
-				),
-				'navigation_id' => array(
-					'type'        => 'integer',
-					'minimum'     => 1,
-					'description' => 'wp_navigation post ID.',
-				),
-				'location'      => array(
-					'type'        => 'string',
-					'description' => 'Registered classic menu location slug.',
-				),
-				'page'          => $this->page_schema(),
-				'per_page'      => $this->per_page_schema( 100, 'Navigation items per page. Defaults to 20.' ),
-				'context'       => $this->context_schema( 'Use compact for item inventory or full for bounded block/link attrs and structure notes. Defaults to compact.' ),
 			)
 		);
 	}

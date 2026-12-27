@@ -160,17 +160,26 @@ test( 'admin app removes the retired internal links tab surface', () => {
 	);
 } );
 
+const activitySource = ( component ) =>
+	readFileSync(
+		new URL(
+			`../../src/Admin/activity/${ component }.js`,
+			import.meta.url
+		),
+		'utf8'
+	);
+
 test( 'activity admin view uses DataViews while preserving server filters and table fallback', () => {
 	assert.match(
-		ADMIN_APP_SOURCE,
+		activitySource( 'ActivityDataViews' ),
 		/function ActivityDataViews\( \{ activity \} \)/
 	);
 	assert.match(
-		ADMIN_APP_SOURCE,
+		activitySource( 'ActivityDataViews' ),
 		/if \( ! DataViewsComponent \|\| ! filterSortAndPaginateRows \) \{\s*return <ActivityTable activity=\{ activity \} \/>;\s*\}/s
 	);
 	assert.match(
-		ADMIN_APP_SOURCE,
+		activitySource( 'ActivityDataViews' ),
 		/defaultLayouts=\{\s*isConstrainedAdminWidth\s*\?\s*DATA_VIEW_CONNECTION_LIST_LAYOUTS\s*:\s*DATA_VIEW_TABLE_LAYOUTS\s*\}/s
 	);
 	assert.match( ADMIN_APP_SOURCE, /name="activity_range"/ );
@@ -187,10 +196,13 @@ test( 'activity admin view uses DataViews while preserving server filters and ta
 
 test( 'activity labels pre-auth refresh rejections as identity unavailable', () => {
 	assert.match(
-		ADMIN_APP_SOURCE,
+		activitySource( 'ActivityTable' ),
 		/item\.context\?\.identity_status === 'unavailable_pre_auth'/
 	);
-	assert.match( ADMIN_APP_SOURCE, /return 'Identity unavailable';/ );
+	assert.match(
+		activitySource( 'ActivityTable' ),
+		/return 'Identity unavailable';/
+	);
 } );
 
 test( 'learning review surfaces render behind explicit active-state checks', () => {

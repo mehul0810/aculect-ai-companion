@@ -49,7 +49,7 @@ final class ContentIndexRepositoryTest extends TestCase {
 			 *
 			 * @var array<string, array<string, mixed>>
 			 */
-				public array $rows = array();
+			public array $rows = array();
 
 			/**
 			 * Last prepared query arguments.
@@ -319,8 +319,11 @@ final class ContentIndexRepositoryTest extends TestCase {
 		$first_args  = $this->wpdb->prepared[0]['args'];
 
 		self::assertStringContainsString( 'WHERE idx.object_id IN (', $first_query );
-		self::assertStringContainsString( 'COUNT(DISTINCT inbound.source_id)', $first_query );
-		self::assertCount( 53, $first_args );
+		self::assertStringContainsString( 'target_id IN (', $first_query );
+		self::assertStringContainsString( 'source_id IN (', $first_query );
+		self::assertStringContainsString( 'COUNT(DISTINCT source_id)', $first_query );
+		self::assertStringContainsString( 'COUNT(*) AS link_count', $first_query );
+		self::assertCount( 153, $first_args );
 		self::assertContains( 50, $first_args );
 		self::assertNotContains( 51, $first_args );
 	}

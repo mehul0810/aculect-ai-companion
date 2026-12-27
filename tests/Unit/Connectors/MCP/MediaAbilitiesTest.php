@@ -11,6 +11,7 @@ namespace Aculect\AICompanion\Tests\Unit\Connectors\MCP;
 
 use Aculect\AICompanion\Connectors\MCP\AbilitiesRegistry;
 use Aculect\AICompanion\Connectors\MCP\MediaAbilities;
+use Aculect\AICompanion\Connectors\MCP\MediaAuditWindow;
 use Aculect\AICompanion\Connectors\MCP\McpToolAvailability;
 use PHPUnit\Framework\TestCase;
 
@@ -105,7 +106,7 @@ final class MediaAbilitiesTest extends TestCase {
 		);
 
 		self::assertSame( array( 201 ), array_column( $missing['items'], 'id' ) );
-		self::assertSame( array( 201, 202 ), array_column( $unused['items'], 'id' ) );
+		self::assertSame( array( 202, 201 ), array_column( $unused['items'], 'id' ) );
 	}
 
 	public function test_audit_omits_inaccessible_media(): void {
@@ -117,6 +118,83 @@ final class MediaAbilitiesTest extends TestCase {
 
 		self::assertSame( array( 301 ), array_column( $result['items'], 'id' ) );
 		self::assertSame( 1, $result['summary']['total_scanned'] );
+	}
+
+	public function test_audit_uses_exact_image_ids_and_keeps_empty_body_featured_evidence(): void {
+		$this->attachment( 12, 'Featured image', 0, 'image/jpeg', 'Featured alt' );
+		$this->attachment( 123, 'Class image', 0, 'image/jpeg', 'Class alt' );
+		$this->post( 40, 'post', 'publish', 'Article', '' );
+		$GLOBALS['aculect_ai_companion_test_posts'][40]->post_content        = '';
+		$GLOBALS['aculect_ai_companion_test_post_meta'][40]['_thumbnail_id'] = 12;
+		$this->post( 41, 'post', 'publish', 'Class article', '<!-- wp:image {"id":123} /--><img class="wp-image-123" />' );
+
+		$result = ( new MediaAbilities() )->audit_usage( array( 'content_scan_limit' => 10 ) );
+		$items  = array_column( $result['items'], null, 'id' );
+
+		self::assertSame( array( 'featured_media' ), $items[12]['usage']['content_references'][0]['evidence'] );
+		self::assertSame( 1, $items[12]['usage']['content_matches'] );
+		self::assertSame( array( 'wp_image_class', 'block_attribute_id' ), $items[123]['usage']['content_references'][0]['evidence'] );
+	}
+
+	public function test_audit_continues_after_the_bounded_attachment_window(): void {
+		for ( $id = 501; $id >= 1; --$id ) {
+			$this->attachment( $id, 'Image ' . $id, 0, 'image/jpeg', 'Alt ' . $id );
+		}
+
+		$first = ( new MediaAbilities() )->audit_usage(
+			array(
+				'per_page'           => 1,
+				'content_scan_limit' => 0,
+			)
+		);
+		$next  = ( new MediaAbilities() )->audit_usage(
+			array(
+				'per_page'           => 10,
+				'before_id'          => $first['bounds']['next_before_id'],
+				'content_scan_limit' => 0,
+			)
+		);
+
+		self::assertSame( 500, $first['bounds']['attachments_considered'] );
+		self::assertTrue( $first['bounds']['has_more'] );
+		self::assertSame( 2, $first['bounds']['next_before_id'] );
+		self::assertSame( array( 1 ), array_column( $next['items'], 'id' ) );
+	}
+
+	public function test_audit_window_advances_past_hidden_rows_without_exposing_the_internal_cursor(): void {
+		$cursors = array();
+		$window  = MediaAuditWindow::scan(
+			0,
+			static function ( int $cursor ) use ( &$cursors ): array {
+				$cursors[] = $cursor;
+				$ids       = $cursor ? array( 1 ) : range( 2, 502 );
+				return array_map( static fn ( int $id ): \WP_Post => new \WP_Post( array( 'ID' => $id ) ), $ids );
+			},
+			static fn ( \WP_Post $post ): bool => 2 !== $post->ID
+		);
+		self::assertSame( array( 0, 2 ), $cursors );
+		self::assertTrue( $window['has_more'] );
+		self::assertSame( 3, $window['next_before_id'] );
+		self::assertCount( 500, $window['items'] );
+	}
+
+	public function test_audit_stops_when_query_does_not_advance(): void {
+		for ( $id = 502; $id >= 1; --$id ) {
+			$this->attachment( $id, 'Image ' . $id, 0, 'image/jpeg', 'Alt ' . $id );
+		}
+		$GLOBALS['aculect_ai_companion_test_denied_post_ids'] = array( 500 );
+
+		$first = ( new MediaAbilities() )->audit_usage( array( 'content_scan_limit' => 0 ) );
+		$next  = ( new MediaAbilities() )->audit_usage(
+			array(
+				'before_id'          => $first['bounds']['next_before_id'],
+				'content_scan_limit' => 0,
+			)
+		);
+
+		self::assertNotContains( 500, array_column( $first['items'], 'id' ) );
+		self::assertNull( $first['bounds']['has_more'] );
+		self::assertNotContains( 500, array_column( $next['items'], 'id' ) );
 	}
 
 	public function test_media_audit_tool_is_registered_in_media_operations(): void {

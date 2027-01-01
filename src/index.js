@@ -1,7 +1,34 @@
-import { ChangelogDashboard } from './Admin/changelog/ChangelogDashboard';
-import { MemoryRecordCard } from './Admin/memory/MemoryRecordCard';
+import { LogsTable } from './Admin/activity/ActivityTable';
+import { ActivityDataViews } from './Admin/activity/ActivityDataViews';
+import { ActivityInsights } from './Admin/activity/ActivityInsights';
+import { isSampleRecord, SampleBadge } from './Admin/shared/SampleBadge';
+import {
+	CONSTRAINED_ADMIN_MEDIA_QUERY,
+	DATA_VIEW_TABLE_LAYOUTS,
+	DATA_VIEW_CONNECTION_LIST_LAYOUTS,
+	useMediaQuery,
+	ConnectionResponsiveField,
+} from './Admin/shared/ResponsiveDataView';
+import {
+	AdvancedSection,
+	AdvancedSettingRow,
+} from './Admin/advanced/AdvancedLayout';
+import { McpAppsSetting } from './Admin/advanced/McpAppsSetting';
+import { ApprovalTabLink } from './Admin/approval/ApprovalTabLink';
+import { tabUrl } from './admin-tab-url.mjs';
 import { ActionForm } from './Admin/shared/ActionForm';
 import { EmptyState } from './Admin/shared/EmptyState';
+import {
+	SkillsDashboard,
+	ChangelogDashboard,
+	MemoryRecordCard,
+	AgentReadinessPanel,
+} from './Admin/shared/DeferredFeatures';
+import { useDataViewsModule } from './Admin/shared/useDataViewsModule';
+import {
+	OverviewCircuit,
+	OverviewFeatureCard,
+} from './Admin/overview/OverviewDecorations';
 import {
 	isPlainObject,
 	safeExternalUrl,
@@ -54,6 +81,7 @@ import {
 } from './connect-wizard.mjs';
 import { tabOverflowState, tabScrollTarget } from './tab-navigation.mjs';
 import { AccessibleTabList } from './accessible-tabs.mjs';
+
 import { initialLearningSurface } from './learning-surface.mjs';
 import {
 	MemoryPagination,
@@ -109,6 +137,7 @@ const SETTINGS_TABS = [
 	{ name: 'connect', title: 'Connect', icon: link },
 	{ name: 'connections', title: 'Connections', icon: people },
 	{ name: 'abilities', title: 'Abilities', icon: plugins },
+	{ name: 'skills', title: 'Skills', icon: postContent },
 	{ name: 'activity', title: 'Activity', icon: chartBar },
 	{ name: 'learning', title: 'Learning', icon: comment },
 	{ name: 'diagnostics', title: 'Diagnostics', icon: shield },
@@ -119,9 +148,6 @@ const SETTINGS_TABS = [
 ];
 const EMPTY_ARRAY = [];
 const EMPTY_OBJECT = {};
-const CONSTRAINED_ADMIN_MEDIA_QUERY = '(max-width: 782px)';
-const DATA_VIEW_TABLE_LAYOUTS = { table: true };
-const DATA_VIEW_CONNECTION_LIST_LAYOUTS = { list: true };
 const DIAGNOSTIC_FILTERS = [
 	{ name: 'all', label: 'All' },
 	{ name: 'pass', label: 'Passed' },
@@ -165,37 +191,6 @@ const LEARNING_REVIEW_SURFACES = [
 	},
 ];
 
-function useMediaQuery( query ) {
-	const getMatches = () =>
-		typeof window !== 'undefined' &&
-		typeof window.matchMedia === 'function' &&
-		window.matchMedia( query ).matches;
-	const [ matches, setMatches ] = useState( getMatches );
-	useEffect( () => {
-		if (
-			typeof window === 'undefined' ||
-			typeof window.matchMedia !== 'function'
-		) {
-			return undefined;
-		}
-
-		const mediaQueryList = window.matchMedia( query );
-		const handleChange = ( event ) => setMatches( event.matches );
-		setMatches( mediaQueryList.matches );
-
-		if ( typeof mediaQueryList.addEventListener === 'function' ) {
-			mediaQueryList.addEventListener( 'change', handleChange );
-			return () =>
-				mediaQueryList.removeEventListener( 'change', handleChange );
-		}
-
-		mediaQueryList.addListener( handleChange );
-
-		return () => mediaQueryList.removeListener( handleChange );
-	}, [ query ] );
-
-	return matches;
-}
 const CONNECTOR_LOGO_PATHS = {
 	chatgpt:
 		'M22.282 9.821a6 6 0 0 0-.516-4.91a6.05 6.05 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a6 6 0 0 0-3.998 2.9a6.05 6.05 0 0 0 .743 7.097a5.98 5.98 0 0 0 .51 4.911a6.05 6.05 0 0 0 6.515 2.9A6 6 0 0 0 13.26 24a6.06 6.06 0 0 0 5.772-4.206a6 6 0 0 0 3.997-2.9a6.06 6.06 0 0 0-.747-7.073M13.26 22.43a4.48 4.48 0 0 1-2.876-1.04l.141-.081l4.779-2.758a.8.8 0 0 0 .392-.681v-6.737l2.02 1.168a.07.07 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494M3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085l4.783 2.759a.77.77 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646M2.34 7.896a4.5 4.5 0 0 1 2.366-1.973V11.6a.77.77 0 0 0 .388.677l5.815 3.354l-2.02 1.168a.08.08 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.08.08 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667m2.01-3.023l-.141-.085l-4.774-2.782a.78.78 0 0 0-.785 0L9.409 9.23V6.897a.07.07 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.8.8 0 0 0-.393.681zm1.097-2.365l2.602-1.5l2.607 1.5v2.999l-2.597 1.5l-2.607-1.5Z',
@@ -257,26 +252,6 @@ function initialTabName( tabs ) {
 			: defaultTab;
 	} catch {
 		return defaultTab;
-	}
-}
-
-function tabUrl( tabName, adminPageUrl = '' ) {
-	const normalizedTabName = normalizeTabName( tabName );
-
-	try {
-		const url = new URL( adminPageUrl || window.location.href );
-		url.searchParams.set( 'page', 'aculect-ai-companion' );
-		if ( normalizedTabName === 'overview' ) {
-			url.searchParams.delete( TAB_QUERY_PARAM );
-		} else {
-			url.searchParams.set( TAB_QUERY_PARAM, normalizedTabName );
-		}
-
-		return url.toString();
-	} catch {
-		return normalizedTabName === 'overview'
-			? 'options-general.php?page=aculect-ai-companion'
-			: `options-general.php?page=aculect-ai-companion&tab=${ normalizedTabName }`;
 	}
 }
 
@@ -729,42 +704,13 @@ function TabLoadingState( {
 	);
 }
 
-function useDataViewsModule() {
-	const [ dataViewsModule, setDataViewsModule ] = useState( null );
-
-	useEffect( () => {
-		let isMounted = true;
-
-		import( '@wordpress/dataviews/wp' )
-			.then( ( nextModule ) => {
-				if ( isMounted ) {
-					setDataViewsModule( nextModule );
-				}
-			} )
-			.catch( () => {
-				if ( isMounted ) {
-					setDataViewsModule( { loadError: true } );
-				}
-			} );
-
-		return () => {
-			isMounted = false;
-		};
-	}, [] );
-
-	return dataViewsModule;
-}
-
-function DataViewLoadingState( { label, failed = false } ) {
+function DataViewLoadingState( { label, failed = false, onRetry } ) {
 	if ( failed ) {
 		return (
 			<Notice status="error" isDismissible={ false }>
 				The table could not load.{ ' ' }
-				<Button
-					variant="link"
-					onClick={ () => window.location.reload() }
-				>
-					Reload this page
+				<Button variant="link" onClick={ onRetry }>
+					Try again
 				</Button>
 			</Notice>
 		);
@@ -1489,661 +1435,6 @@ function LearningSuggestionsDashboard( {
 	);
 }
 
-function LogContext( { context } ) {
-	const hasContext =
-		context &&
-		typeof context === 'object' &&
-		Object.keys( context ).length > 0;
-
-	if ( ! hasContext ) {
-		return <span className="aculect-ai-companion-muted">None</span>;
-	}
-
-	return (
-		<details className="aculect-ai-companion-log-context">
-			<summary>View</summary>
-			<pre>{ JSON.stringify( context, null, 2 ) }</pre>
-		</details>
-	);
-}
-
-function LogsTable( { logs } ) {
-	const items = Array.isArray( logs?.items ) ? logs.items : [];
-
-	if ( items.length === 0 ) {
-		return (
-			<EmptyState title="No diagnostic logs">
-				No diagnostic logs have been recorded yet.
-			</EmptyState>
-		);
-	}
-
-	return (
-		<div className="aculect-ai-companion-log-table-wrap">
-			<table className="widefat striped aculect-ai-companion-log-table">
-				<thead>
-					<tr>
-						<th>Time</th>
-						<th>Level</th>
-						<th>Event</th>
-						<th>Provider</th>
-						<th>Status</th>
-						<th>Error</th>
-						<th>Message</th>
-						<th>Context</th>
-					</tr>
-				</thead>
-				<tbody>
-					{ items.map( ( item ) => (
-						<tr key={ item.id }>
-							<td>
-								<strong>{ item.created_at }</strong>
-								{ isSampleRecord( item ) && (
-									<SampleBadge label="Preview" />
-								) }
-							</td>
-							<td>
-								<span
-									className={ `aculect-ai-companion-log-level is-${ item.level }` }
-								>
-									{ item.level || 'info' }
-								</span>
-							</td>
-							<td>
-								<code>{ item.event }</code>
-							</td>
-							<td>{ item.provider || '-' }</td>
-							<td>{ item.http_status || '-' }</td>
-							<td>{ item.error_code || '-' }</td>
-							<td>{ item.message || '-' }</td>
-							<td>
-								<LogContext context={ item.context } />
-							</td>
-						</tr>
-					) ) }
-				</tbody>
-			</table>
-		</div>
-	);
-}
-
-function activityAssistantName( item ) {
-	return item.client_name || item.provider || item.client_id || 'Assistant';
-}
-
-function activityUserName( item ) {
-	if ( item.user ) {
-		return item.user;
-	}
-	if ( item.context?.identity_status === 'unavailable_pre_auth' ) {
-		return 'Identity unavailable';
-	}
-
-	return item.user_id ? `User #${ item.user_id }` : 'Unknown user';
-}
-
-function activityTargetLabel( item ) {
-	const targetType = item.target_type || 'site';
-
-	return item.target_id ? `${ targetType } #${ item.target_id }` : targetType;
-}
-
-function activityBreakdown( items, getLabel ) {
-	const counts = items.reduce( ( totals, item ) => {
-		const label = getLabel( item );
-
-		return {
-			...totals,
-			[ label ]: ( totals[ label ] || 0 ) + 1,
-		};
-	}, {} );
-
-	return Object.entries( counts )
-		.map( ( [ label, count ] ) => ( { label, count } ) )
-		.sort(
-			( a, b ) => b.count - a.count || a.label.localeCompare( b.label )
-		)
-		.slice( 0, 5 );
-}
-
-function ActivityStatusPill( { status } ) {
-	const normalizedStatus = status === 'error' ? 'error' : 'success';
-
-	return (
-		<span
-			className={ `aculect-ai-companion-activity-status is-${ normalizedStatus }` }
-		>
-			{ normalizedStatus === 'error' ? 'Failed' : 'Success' }
-		</span>
-	);
-}
-
-function activityStatusLabel( status ) {
-	return status === 'error' ? 'Failed' : 'Success';
-}
-
-function ActivityResultCell( { item } ) {
-	return (
-		<>
-			<ActivityStatusPill status={ item.status } />
-			{ item.error_code && (
-				<span className="aculect-ai-companion-activity-error-code">
-					{ item.error_code }
-				</span>
-			) }
-		</>
-	);
-}
-
-function ActivityDetailsCell( { item } ) {
-	return (
-		<div className="aculect-ai-companion-data-view__stack">
-			<span>{ item.message || '-' }</span>
-			<LogContext context={ item.context } />
-		</div>
-	);
-}
-
-function ActivityTable( { activity } ) {
-	const items = Array.isArray( activity?.items ) ? activity.items : [];
-
-	if ( items.length === 0 ) {
-		return (
-			<EmptyState title="No connected AI activity">
-				No connected AI activity has been recorded yet.
-			</EmptyState>
-		);
-	}
-
-	return (
-		<div className="aculect-ai-companion-activity-table-wrap">
-			<table className="widefat striped aculect-ai-companion-activity-table">
-				<thead>
-					<tr>
-						<th>Time</th>
-						<th>User</th>
-						<th>Assistant</th>
-						<th>Action</th>
-						<th>Target</th>
-						<th>Result</th>
-						<th>Details</th>
-					</tr>
-				</thead>
-				<tbody>
-					{ items.map( ( item ) => (
-						<tr key={ item.id }>
-							<td data-label="Time">
-								<strong className="aculect-ai-companion-activity-table__time">
-									{ item.created_at }
-								</strong>
-								{ isSampleRecord( item ) && (
-									<SampleBadge label="Preview" />
-								) }
-							</td>
-							<td data-label="User">
-								{ activityUserName( item ) }
-							</td>
-							<td data-label="Assistant">
-								{ activityAssistantName( item ) }
-							</td>
-							<td data-label="Action">
-								<code>{ item.action }</code>
-							</td>
-							<td data-label="Target">
-								{ activityTargetLabel( item ) }
-							</td>
-							<td data-label="Result">
-								<ActivityResultCell item={ item } />
-							</td>
-							<td data-label="Details">
-								<ActivityDetailsCell item={ item } />
-							</td>
-						</tr>
-					) ) }
-				</tbody>
-			</table>
-		</div>
-	);
-}
-
-function normalizeActivityView( currentView, itemCount, isConstrained ) {
-	const perPage = Math.max( 1, itemCount || 1 );
-	const baseView = {
-		...currentView,
-		search: '',
-		page: 1,
-		perPage,
-	};
-
-	if ( isConstrained ) {
-		return {
-			...baseView,
-			type: 'list',
-			titleField: 'summary',
-			descriptionField: 'timeSummary',
-			showTitle: true,
-			showDescription: true,
-			fields: [
-				'listUser',
-				'listAssistant',
-				'listTarget',
-				'listResult',
-				'listDetails',
-			],
-			layout: {
-				density: 'balanced',
-			},
-		};
-	}
-
-	return {
-		...baseView,
-		type: 'table',
-		titleField: undefined,
-		descriptionField: undefined,
-		showTitle: undefined,
-		showDescription: undefined,
-		fields: [
-			'time',
-			'user',
-			'assistant',
-			'action',
-			'target',
-			'result',
-			'details',
-		],
-		layout: {
-			density: 'balanced',
-			styles: {
-				time: {
-					width: '15%',
-				},
-				user: {
-					width: '14%',
-				},
-				assistant: {
-					width: '16%',
-				},
-				action: {
-					width: '12%',
-				},
-				target: {
-					width: '12%',
-				},
-				result: {
-					width: '12%',
-				},
-				details: {
-					width: '19%',
-				},
-			},
-		},
-	};
-}
-
-function ActivityDataViews( { activity } ) {
-	const items = useMemo(
-		() => ( Array.isArray( activity?.items ) ? activity.items : [] ),
-		[ activity ]
-	);
-	const dataViewsModule = useDataViewsModule();
-	const DataViewsComponent = dataViewsModule?.DataViews;
-	const filterSortAndPaginateRows = dataViewsModule?.filterSortAndPaginate;
-	const isConstrainedAdminWidth = useMediaQuery(
-		CONSTRAINED_ADMIN_MEDIA_QUERY
-	);
-	const [ view, setView ] = useState( () =>
-		normalizeActivityView( {}, items.length, isConstrainedAdminWidth )
-	);
-
-	useEffect( () => {
-		setView( ( currentView ) =>
-			normalizeActivityView(
-				currentView,
-				items.length,
-				isConstrainedAdminWidth
-			)
-		);
-	}, [ isConstrainedAdminWidth, items.length ] );
-
-	const fields = useMemo(
-		() => [
-			{
-				id: 'summary',
-				label: 'Activity',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) =>
-					[ item.action, item.message, item.error_code ]
-						.filter( Boolean )
-						.join( ' ' ),
-				render: ( { item } ) => (
-					<div className="aculect-ai-companion-data-view__stack">
-						<strong>
-							<code>{ item.action || 'ai.activity' }</code>
-						</strong>
-						<span className="aculect-ai-companion-connections-table__secondary">
-							{ item.message ||
-								'No additional details recorded.' }
-						</span>
-					</div>
-				),
-			},
-			{
-				id: 'timeSummary',
-				label: 'Time',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) => item.created_at || '',
-				render: ( { item } ) => (
-					<span className="aculect-ai-companion-connections-table__secondary">
-						{ item.created_at || 'Unknown time' }
-					</span>
-				),
-			},
-			{
-				id: 'time',
-				label: 'Time',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) => item.created_at || '',
-				render: ( { item } ) => (
-					<strong className="aculect-ai-companion-activity-table__time">
-						{ item.created_at || 'Unknown time' }
-					</strong>
-				),
-			},
-			{
-				id: 'user',
-				label: 'User',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) =>
-					[ activityUserName( item ), item.user_id ].join( ' ' ),
-				render: ( { item } ) => (
-					<div className="aculect-ai-companion-data-view__stack">
-						<strong>{ activityUserName( item ) }</strong>
-						{ item.user_id ? (
-							<span className="aculect-ai-companion-connections-table__secondary">
-								User ID { item.user_id }
-							</span>
-						) : null }
-					</div>
-				),
-			},
-			{
-				id: 'listUser',
-				label: 'User',
-				enableSorting: false,
-				render: ( { item } ) => (
-					<ConnectionResponsiveField label="User">
-						<div className="aculect-ai-companion-data-view__stack">
-							<strong>{ activityUserName( item ) }</strong>
-							{ item.user_id ? (
-								<span className="aculect-ai-companion-connections-table__secondary">
-									User ID { item.user_id }
-								</span>
-							) : null }
-						</div>
-					</ConnectionResponsiveField>
-				),
-			},
-			{
-				id: 'assistant',
-				label: 'Assistant',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) =>
-					[
-						activityAssistantName( item ),
-						item.provider,
-						item.client_id,
-					]
-						.filter( Boolean )
-						.join( ' ' ),
-				render: ( { item } ) => (
-					<div className="aculect-ai-companion-data-view__stack">
-						<strong>{ activityAssistantName( item ) }</strong>
-						<span className="aculect-ai-companion-connections-table__secondary">
-							{ item.provider ||
-								item.client_id ||
-								'Unknown provider' }
-						</span>
-					</div>
-				),
-			},
-			{
-				id: 'listAssistant',
-				label: 'Assistant',
-				enableSorting: false,
-				render: ( { item } ) => (
-					<ConnectionResponsiveField label="Assistant">
-						<div className="aculect-ai-companion-data-view__stack">
-							<strong>{ activityAssistantName( item ) }</strong>
-							<span className="aculect-ai-companion-connections-table__secondary">
-								{ item.provider ||
-									item.client_id ||
-									'Unknown provider' }
-							</span>
-						</div>
-					</ConnectionResponsiveField>
-				),
-			},
-			{
-				id: 'action',
-				label: 'Action',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) => item.action || '',
-				render: ( { item } ) => (
-					<code>{ item.action || 'ai.activity' }</code>
-				),
-			},
-			{
-				id: 'target',
-				label: 'Target',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) =>
-					[
-						item.target_type,
-						item.target_id,
-						activityTargetLabel( item ),
-					].join( ' ' ),
-				render: ( { item } ) => (
-					<div className="aculect-ai-companion-data-view__stack">
-						<strong>{ activityTargetLabel( item ) }</strong>
-						{ item.target_id ? (
-							<span className="aculect-ai-companion-connections-table__secondary">
-								ID { item.target_id }
-							</span>
-						) : null }
-					</div>
-				),
-			},
-			{
-				id: 'listTarget',
-				label: 'Target',
-				enableSorting: false,
-				render: ( { item } ) => (
-					<ConnectionResponsiveField label="Target">
-						<div className="aculect-ai-companion-data-view__stack">
-							<strong>{ activityTargetLabel( item ) }</strong>
-							{ item.target_id ? (
-								<span className="aculect-ai-companion-connections-table__secondary">
-									ID { item.target_id }
-								</span>
-							) : null }
-						</div>
-					</ConnectionResponsiveField>
-				),
-			},
-			{
-				id: 'result',
-				label: 'Result',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) =>
-					[ activityStatusLabel( item.status ), item.error_code ]
-						.filter( Boolean )
-						.join( ' ' ),
-				render: ( { item } ) => <ActivityResultCell item={ item } />,
-			},
-			{
-				id: 'listResult',
-				label: 'Result',
-				enableSorting: false,
-				render: ( { item } ) => (
-					<ConnectionResponsiveField label="Result">
-						<ActivityResultCell item={ item } />
-					</ConnectionResponsiveField>
-				),
-			},
-			{
-				id: 'details',
-				label: 'Details',
-				enableSorting: false,
-				enableGlobalSearch: false,
-				getValue: ( { item } ) => item.message || '',
-				render: ( { item } ) => <ActivityDetailsCell item={ item } />,
-			},
-			{
-				id: 'listDetails',
-				label: 'Details',
-				enableSorting: false,
-				render: ( { item } ) => (
-					<ConnectionResponsiveField label="Details">
-						<ActivityDetailsCell item={ item } />
-					</ConnectionResponsiveField>
-				),
-			},
-		],
-		[]
-	);
-	const { data: visibleItems, paginationInfo } = useMemo(
-		() =>
-			filterSortAndPaginateRows
-				? filterSortAndPaginateRows( items, view, fields )
-				: {
-						data: items,
-						paginationInfo: {
-							totalItems: items.length,
-							totalPages: items.length > 0 ? 1 : 0,
-						},
-				  },
-		[ fields, filterSortAndPaginateRows, items, view ]
-	);
-
-	if ( ! DataViewsComponent || ! filterSortAndPaginateRows ) {
-		return <ActivityTable activity={ activity } />;
-	}
-
-	return (
-		<div className="aculect-ai-companion-data-view aculect-ai-companion-data-view--activity">
-			<DataViewsComponent
-				data={ visibleItems }
-				fields={ fields }
-				view={ view }
-				onChangeView={ setView }
-				defaultLayouts={
-					isConstrainedAdminWidth
-						? DATA_VIEW_CONNECTION_LIST_LAYOUTS
-						: DATA_VIEW_TABLE_LAYOUTS
-				}
-				paginationInfo={ paginationInfo }
-				getItemId={ ( item ) => String( item.id || '' ) }
-				config={ {
-					perPageSizes: [ Math.max( 1, items.length || 1 ) ],
-				} }
-				onReset={ () =>
-					setView(
-						normalizeActivityView(
-							{},
-							items.length,
-							isConstrainedAdminWidth
-						)
-					)
-				}
-				empty={
-					<EmptyState title="No connected AI activity">
-						No connected AI activity has been recorded yet.
-					</EmptyState>
-				}
-			/>
-		</div>
-	);
-}
-
-function ActivityInsightList( { title, items, emptyText } ) {
-	return (
-		<div className="aculect-ai-companion-activity-insight-list">
-			<h3>{ title }</h3>
-			{ items.length === 0 ? (
-				<p>{ emptyText }</p>
-			) : (
-				<ul>
-					{ items.map( ( item ) => (
-						<li key={ item.label }>
-							<span>{ item.label }</span>
-							<strong>{ item.count }</strong>
-						</li>
-					) ) }
-				</ul>
-			) }
-		</div>
-	);
-}
-
-function ActivityInsights( { activity } ) {
-	const items = Array.isArray( activity?.items ) ? activity.items : [];
-	const actionBreakdown = activityBreakdown(
-		items,
-		( item ) => item.action || 'Unknown action'
-	);
-	const userBreakdown = activityBreakdown( items, activityUserName );
-
-	return (
-		<aside className="aculect-ai-companion-activity-sidebar">
-			<div className="aculect-ai-companion-side-panel">
-				<div className="aculect-ai-companion-side-panel__heading">
-					<span className="aculect-ai-companion-side-panel__icon">
-						<Icon icon={ chartBar } size={ 20 } />
-					</span>
-					<h3>Activity trend</h3>
-				</div>
-				<p>
-					{ activity.total || 0 } sanitized records match the current
-					filters across { activity.totalPages || 1 } page
-					{ activity.totalPages === 1 ? '' : 's' }.
-				</p>
-			</div>
-			<ActivityInsightList
-				title="Action breakdown"
-				items={ actionBreakdown }
-				emptyText="No actions match the current filters."
-			/>
-			<ActivityInsightList
-				title="Top active users"
-				items={ userBreakdown }
-				emptyText="No connected users appear in this result set."
-			/>
-			<div className="aculect-ai-companion-side-panel">
-				<div className="aculect-ai-companion-side-panel__heading">
-					<span className="aculect-ai-companion-side-panel__icon">
-						<Icon icon={ shield } size={ 20 } />
-					</span>
-					<h3>Privacy posture</h3>
-				</div>
-				<p>
-					IP addresses are omitted from this dashboard. Details are
-					limited to sanitized audit context and never include raw
-					request bodies, tokens, OAuth codes, or secrets.
-				</p>
-			</div>
-		</aside>
-	);
-}
-
 function diagnosticObject( value ) {
 	return value && typeof value === 'object' && ! Array.isArray( value )
 		? value
@@ -2552,14 +1843,6 @@ function normalizeConnectionSession( session, status ) {
 
 function isEnabledFlag( value ) {
 	return value === true || value === 1 || value === '1';
-}
-
-function isSampleRecord( value ) {
-	return value?.is_sample === true || value?.isSample === true;
-}
-
-function SampleBadge( { label = 'Sample' } ) {
-	return <span className="aculect-ai-companion-sample-badge">{ label }</span>;
 }
 
 function connectionAccessLevelKey( session ) {
@@ -3239,19 +2522,6 @@ function connectionAssistantMeta( session ) {
 	return secondaryValues[ 1 ] || '';
 }
 
-function ConnectionResponsiveField( { label, children } ) {
-	return (
-		<div className="aculect-ai-companion-connection-list-field">
-			<span className="aculect-ai-companion-connection-list-field__label">
-				{ label }
-			</span>
-			<div className="aculect-ai-companion-connection-list-field__value">
-				{ children }
-			</div>
-		</div>
-	);
-}
-
 function normalizeConnectionsView( currentView, isConstrained ) {
 	const baseView = {
 		...currentView,
@@ -3686,6 +2956,7 @@ function ConnectionsDataViews( {
 				<DataViewLoadingState
 					label="Loading connections table"
 					failed={ dataViewsModule?.loadError }
+					onRetry={ dataViewsModule?.retry }
 				/>
 			</div>
 		);
@@ -3813,67 +3084,6 @@ function ConnectionsSidePanels( {
 	);
 }
 
-function AdvancedSection( { icon, title, description, children } ) {
-	return (
-		<section className="aculect-ai-companion-advanced-section">
-			<div className="aculect-ai-companion-advanced-section__header">
-				<span
-					className="aculect-ai-companion-advanced-section__icon"
-					aria-hidden="true"
-				>
-					<Icon icon={ icon } size={ 20 } />
-				</span>
-				<div>
-					<h3 className="aculect-ai-companion-advanced-section__title">
-						{ title }
-					</h3>
-					<p className="aculect-ai-companion-advanced-section__description">
-						{ description }
-					</p>
-				</div>
-			</div>
-			<div className="aculect-ai-companion-advanced-section__body">
-				{ children }
-			</div>
-		</section>
-	);
-}
-
-function AdvancedSettingRow( {
-	title,
-	description,
-	status,
-	statusTone = '',
-	children,
-} ) {
-	return (
-		<div className="aculect-ai-companion-advanced-setting">
-			<div className="aculect-ai-companion-advanced-setting__content">
-				<div className="aculect-ai-companion-advanced-setting__title">
-					<h4 className="aculect-ai-companion-advanced-setting__heading">
-						{ title }
-					</h4>
-					{ status && (
-						<span
-							className={ `aculect-ai-companion-advanced-setting__status ${ statusTone }` }
-						>
-							{ status }
-						</span>
-					) }
-				</div>
-				<p className="aculect-ai-companion-advanced-setting__description">
-					{ description }
-				</p>
-			</div>
-			{ children && (
-				<div className="aculect-ai-companion-advanced-setting__control">
-					{ children }
-				</div>
-			) }
-		</div>
-	);
-}
-
 function AdvancedRoleControls( {
 	roleConnections,
 	roleConnectionsEnabled,
@@ -3910,6 +3120,8 @@ function AdvancedRoleControls( {
 }
 
 function AdvancedDashboard( {
+	mcpAppsEnabled,
+	onMcpAppsChange,
 	data,
 	diagnostics,
 	roleConnections,
@@ -3987,6 +3199,12 @@ function AdvancedDashboard( {
 
 			<div className="aculect-ai-companion-advanced-layout">
 				<div className="aculect-ai-companion-advanced-main">
+					<McpAppsSetting
+						settings={ data.mcpApps }
+						enabled={ mcpAppsEnabled }
+						onChange={ onMcpAppsChange }
+						formId={ advancedSettingsFormId }
+					/>
 					<AdvancedSection
 						icon={ shield }
 						title="Security and access"
@@ -4845,6 +4063,11 @@ function DiagnosticsDashboard( {
 					/>
 				</aside>
 			</div>
+			<AgentReadinessPanel
+				readiness={ data.agentReadiness }
+				isRunning={ isRunning }
+				onCopy={ onCopy }
+			/>
 
 			{ drawer?.type === 'guidance' && (
 				<DiagnosticGuidanceDrawer
@@ -5467,48 +4690,6 @@ function ConnectPermissionsSummary( {
 	);
 }
 
-function OverviewFeatureCard( { icon, title, children } ) {
-	return (
-		<div className="aculect-ai-companion-feature-card">
-			<span
-				className="aculect-ai-companion-feature-card__icon"
-				aria-hidden="true"
-			>
-				<Icon icon={ icon } size={ 20 } />
-			</span>
-			<div className="aculect-ai-companion-feature-card__body">
-				<h3 className="aculect-ai-companion-feature-card__title">
-					{ title }
-				</h3>
-				<p className="aculect-ai-companion-feature-card__copy">
-					{ children }
-				</p>
-			</div>
-		</div>
-	);
-}
-
-function OverviewCircuit( { brandIconUrl } ) {
-	return (
-		<div
-			className="aculect-ai-companion-overview-circuit"
-			aria-hidden="true"
-		>
-			<span className="aculect-ai-companion-overview-circuit__line is-horizontal" />
-			<span className="aculect-ai-companion-overview-circuit__line is-vertical" />
-			<span className="aculect-ai-companion-overview-circuit__node is-top" />
-			<span className="aculect-ai-companion-overview-circuit__node is-left" />
-			<span className="aculect-ai-companion-overview-circuit__node is-right" />
-			<span className="aculect-ai-companion-overview-circuit__node is-bottom" />
-			<div className="aculect-ai-companion-overview-circuit__logo">
-				{ brandIconUrl && (
-					<img src={ brandIconUrl } alt="" aria-hidden="true" />
-				) }
-			</div>
-		</div>
-	);
-}
-
 function normalizedAbilityGroup( value ) {
 	return String( value || 'Other' ).trim() || 'Other';
 }
@@ -5945,6 +5126,7 @@ function AbilityDashboard( {
 							<DataViewLoadingState
 								label="Loading abilities table"
 								failed={ dataViewsModule?.loadError }
+								onRetry={ dataViewsModule?.retry }
 							/>
 						) }
 					</div>
@@ -6715,6 +5897,9 @@ function SettingsApp() {
 			null,
 		[ providers, selectedConnectProviderId ]
 	);
+	const [ mcpAppsEnabled, setMcpAppsEnabled ] = useState(
+		Boolean( data.mcpApps?.enabled )
+	);
 	const [ loggingEnabled, setLoggingEnabled ] = useState(
 		Boolean( diagnostics.loggingEnabled )
 	);
@@ -7151,6 +6336,9 @@ function SettingsApp() {
 							</a>
 						);
 					} ) }
+					<ApprovalTabLink
+						href={ tabUrl( 'approvals', data.adminPageUrl ) }
+					/>
 				</nav>
 				{ tabsOverflow.hasOverflow && (
 					<div className="aculect-ai-companion-tabs-controls">
@@ -7781,6 +6969,15 @@ function SettingsApp() {
 						);
 					}
 
+					if ( tab.name === 'skills' ) {
+						return (
+							<SkillsDashboard
+								apiUrl={ data.skillsApiUrl }
+								nonce={ data.settingsRestNonce }
+							/>
+						);
+					}
+
 					if ( tab.name === 'activity' ) {
 						return (
 							<div className="aculect-ai-companion-activity-dashboard">
@@ -8122,6 +7319,8 @@ function SettingsApp() {
 					if ( tab.name === 'advanced' ) {
 						return (
 							<AdvancedDashboard
+								mcpAppsEnabled={ mcpAppsEnabled }
+								onMcpAppsChange={ setMcpAppsEnabled }
 								data={ data }
 								diagnostics={ diagnostics }
 								roleConnections={ roleConnections }

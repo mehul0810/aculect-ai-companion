@@ -74,5 +74,6 @@ final class LogSettings {
 		delete_option( self::OPTION_ENABLED );
 		delete_option( self::OPTION_RETENTION_DAYS );
 		delete_option( 'aculect_ai_companion_log_last_pruned_at' );
+		delete_option( 'aculect_ai_companion_log_prune_attempt_at' );
 	}
 }

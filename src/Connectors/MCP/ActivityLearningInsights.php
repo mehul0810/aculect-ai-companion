@@ -30,8 +30,10 @@ final class ActivityLearningInsights {
 		$user_id = get_current_user_id();
 		if ( $user_id <= 0 || ! current_user_can( 'read' ) ) {
 			return array(
-				'status' => 'error',
-				'error'  => 'forbidden',
+				'status'  => 'error',
+				'error'   => 'forbidden',
+				'message' => 'You do not have permission to inspect MCP activity.',
+				'items'   => array(),
 			);
 		}
 

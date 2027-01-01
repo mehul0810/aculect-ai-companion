@@ -20,18 +20,16 @@ final class ContentIndexer {
 	public const STALE_SWEEP_RECOVERY_HOOK = 'aculect_ai_companion_content_index_stale_sweep_recovery';
 	public const INDEX_RETRY_HOOK          = ContentIndexRetryScheduler::HOOK;
 
-	private const DEFAULT_BATCH_LIMIT     = 25;
-	private const MAX_BATCH_LIMIT         = 100;
-	private const MAX_CHUNK_WORDS         = 750;
-	private const MAX_RESOLVED_LINKS      = 50;
-	private const INDEXABLE_STATUSES      = array( 'publish', 'future', 'draft', 'pending', 'private' );
-	private const STALE_SWEEP_SLICE_SIZE  = 5;
-	private const STALE_SWEEP_TIME_BUDGET = 10.0;
-	private const REFRESH_JOB_HOOK        = 'aculect_ai_companion_content_index_refresh_job';
-	private const REFRESH_RECOVERY_HOOK   = 'aculect_ai_companion_content_index_refresh_recovery';
-	private const REFRESH_SLICE_SIZE      = 5;
-	private const REFRESH_TIME_BUDGET     = 10.0;
-	private const REFRESH_LEASE_TTL       = ContentIndexRepository::DEFAULT_JOB_LEASE_TTL;
+	private const DEFAULT_BATCH_LIMIT   = 25;
+	private const MAX_BATCH_LIMIT       = 100;
+	private const MAX_CHUNK_WORDS       = 750;
+	private const MAX_RESOLVED_LINKS    = 50;
+	private const INDEXABLE_STATUSES    = array( 'publish', 'future', 'draft', 'pending', 'private' );
+	private const REFRESH_JOB_HOOK      = 'aculect_ai_companion_content_index_refresh_job';
+	private const REFRESH_RECOVERY_HOOK = 'aculect_ai_companion_content_index_refresh_recovery';
+	private const REFRESH_SLICE_SIZE    = 5;
+	private const REFRESH_TIME_BUDGET   = 10.0;
+	private const REFRESH_LEASE_TTL     = ContentIndexRepository::DEFAULT_JOB_LEASE_TTL;
 
 	/**
 	 * Per-request URL to post ID resolution cache.
@@ -150,114 +148,7 @@ final class ContentIndexer {
 	 * @return array<string, mixed>
 	 */
 	public function run_stale_sweep(): array {
-		$queue = new ContentIndexQueue();
-		if ( ! $this->schedule_stale_sweep_recovery() ) {
-			$remaining = $queue->pending_count();
-			$this->schedule_stale_sweep( 30 );
-
-			return array(
-				'status'          => 0 < $remaining ? 'partial' : 'complete',
-				'processed_items' => 0,
-				'error_count'     => 0 < $remaining ? 1 : 0,
-				'remaining_items' => $remaining,
-			);
-		}
-
-		$room = max( 0, self::MAX_BATCH_LIMIT - $queue->pending_count() );
-		if ( 0 < $room ) {
-			foreach ( $this->repo()->stale_object_ids( $room ) as $stale_id ) {
-				$queue->enqueue_if_absent( $stale_id );
-			}
-		}
-
-		$claims = $queue->claim( self::STALE_SWEEP_SLICE_SIZE );
-
-		$started_at = microtime( true );
-		$processed  = 0;
-		$errors     = 0;
-		foreach ( $claims as $position => $claim ) {
-			if ( 0 < $processed && microtime( true ) - $started_at >= self::STALE_SWEEP_TIME_BUDGET ) {
-				foreach ( array_slice( $claims, $position ) as $unprocessed_claim ) {
-					$queue->release_claim( $unprocessed_claim['object_id'], $unprocessed_claim['lock_token'] );
-				}
-				break;
-			}
-
-			$post_id = $claim['object_id'];
-			if ( 'delete' === $claim['action'] ) {
-				if ( $this->repo()->delete_content_item( $post_id ) ) {
-					$queue->acknowledge( $post_id, $claim['queue_token'], $claim['lock_token'] );
-				} else {
-					++$errors;
-					$queue->retry( $post_id, $claim['queue_token'], $claim['lock_token'] );
-				}
-				++$processed;
-				continue;
-			}
-
-			$result = $this->index_post( $post_id );
-			if ( 'error' === ( $result['status'] ?? '' ) ) {
-				++$errors;
-				$queue->retry( $post_id, $claim['queue_token'], $claim['lock_token'] );
-			} else {
-				$this->finalize_deferred_index( $post_id, $claim['queue_token'], $claim['lock_token'] );
-			}
-			++$processed;
-		}
-
-		$remaining = $queue->pending_count();
-		if ( 0 < $remaining ) {
-			if ( $this->schedule_stale_sweep( 30 ) ) {
-				$this->clear_stale_sweep_recovery();
-			}
-		} else {
-			$this->clear_stale_sweep_recovery();
-		}
-
-		return array(
-			'status'          => 0 < $remaining ? 'partial' : 'complete',
-			'processed_items' => $processed,
-			'error_count'     => $errors,
-			'remaining_items' => $remaining,
-		);
-	}
-
-	/**
-	 * Keep an independent post-lease recovery event while a sweep owns claims.
-	 */
-	private function schedule_stale_sweep_recovery(): bool {
-		if ( ! function_exists( 'wp_schedule_single_event' ) ) {
-			return false;
-		}
-		if (
-			function_exists( 'wp_next_scheduled' )
-			&& false !== wp_next_scheduled( self::STALE_SWEEP_RECOVERY_HOOK )
-		) {
-			return true;
-		}
-
-		$scheduled = wp_schedule_single_event(
-			time() + ContentIndexRepository::DEFAULT_JOB_LEASE_TTL + 5,
-			self::STALE_SWEEP_RECOVERY_HOOK,
-			array(),
-			true
-		);
-
-		return false !== $scheduled && ! is_wp_error( $scheduled );
-	}
-
-	/**
-	 * Remove the recovery event only after continuation or completion is durable.
-	 */
-	private function clear_stale_sweep_recovery(): void {
-		if ( ! function_exists( 'wp_next_scheduled' ) || ! function_exists( 'wp_unschedule_event' ) ) {
-			return;
-		}
-
-		$scheduled = wp_next_scheduled( self::STALE_SWEEP_RECOVERY_HOOK );
-		if ( false !== $scheduled ) {
-			wp_unschedule_event( (int) $scheduled, self::STALE_SWEEP_RECOVERY_HOOK );
-		}
+		return ( new StaleIndexSweep( $this, $this->repo() ) )->run();
 	}
 
 	/**

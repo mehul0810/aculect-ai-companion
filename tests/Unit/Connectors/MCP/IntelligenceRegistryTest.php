@@ -76,6 +76,22 @@ final class IntelligenceRegistryTest extends TestCase {
 		self::assertTrue( $this->registry->module( 'plugin.incident.list' )->is_read_only() );
 	}
 
+	public function test_compact_context_is_opt_in_and_preserves_the_manifest_policy(): void {
+		foreach ( array( 'site', 'content', 'developer' ) as $domain ) {
+			$id      = "intelligence.{$domain}.get_context";
+			$default = $this->registry->execute( $id, array() );
+			$full    = $this->registry->execute( $id, array( 'context' => 'full' ) );
+			$compact = $this->registry->execute( $id, array( 'context' => 'compact' ) );
+			self::assertSame( $default, $full );
+			self::assertSame( array( 'compact', 'full' ), $this->registry->input_schema( $id )['properties']['context']['enum'] ?? null );
+			self::assertSame( $full['operations']['policy'], $compact['operations']['policy'] );
+			self::assertSame( $full['operations']['description'], $compact['operations']['description'] );
+			self::assertLessThan( strlen( wp_json_encode( $full ) ), strlen( wp_json_encode( $compact ) ) );
+			unset( $full['operations'], $compact['operations'] );
+			self::assertSame( $full, $compact );
+		}
+	}
+
 	public function test_intelligence_aliases_preserve_cached_client_calls(): void {
 		self::assertSame( 'intelligence.brand.get_context', $this->registry->internal_id( 'brand_get_profile' ) );
 		self::assertSame( 'intelligence.blocks.list_available', $this->registry->internal_id( 'blocks.list_available' ) );

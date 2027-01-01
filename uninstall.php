@@ -58,9 +58,11 @@ if ( file_exists( $aculect_ai_companion_autoload ) ) {
 \Aculect\AICompanion\Connectors\MCP\RoleConnectionEntryPoint::delete();
 \Aculect\AICompanion\Connectors\MCP\SiteEditorAbilities::delete();
 \Aculect\AICompanion\Connectors\MCP\AdminMenuAbilities::delete();
+\Aculect\AICompanion\Settings\McpAppsSettings::delete();
 
 delete_option( 'aculect_ai_companion_remove_data_on_uninstall' );
 delete_option( 'aculect_ai_companion_rewrite_version' );
 delete_option( 'aculect_ai_companion_chatgpt_connection_state' );
 delete_option( 'aculect_ai_companion_enabled_abilities' );
 delete_option( 'aculect_ai_companion_activity_last_pruned_at' );
+delete_option( 'aculect_ai_companion_activity_prune_attempt_at' );

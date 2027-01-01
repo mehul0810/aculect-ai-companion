@@ -3,9 +3,11 @@ includes:
 
 parameters:
   level: 8
+  tmpDir: artifacts/smoke/phpstan
   paths:
     - src
     - aculect-ai-companion.php
+    - uninstall.php
   parallel:
     maximumNumberOfProcesses: 4
   bootstrapFiles:

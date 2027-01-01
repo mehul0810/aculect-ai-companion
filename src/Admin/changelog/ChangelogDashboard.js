@@ -2,6 +2,7 @@ import { useState } from '@wordpress/element';
 import { Button } from '@wordpress/components';
 import { EmptyState } from '../shared/EmptyState';
 import { isPlainObject, safeExternalUrl } from '../shared/value-utils.mjs';
+import '../../styles/_changelog.scss';
 const CHANGELOG_METADATA_KEYS = new Set( [
 	'date',
 	'releaseDate',

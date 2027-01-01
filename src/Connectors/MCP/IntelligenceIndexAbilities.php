@@ -12,6 +12,7 @@ namespace Aculect\AICompanion\Connectors\MCP;
 use Aculect\AICompanion\Brand\BrandProfile;
 use Aculect\AICompanion\Intelligence\ContentIndexer;
 use Aculect\AICompanion\Intelligence\ContentIndexRepository;
+use Aculect\AICompanion\Intelligence\InternalLinkAuditQuery;
 use Aculect\AICompanion\Intelligence\InternalLinkPolicy;
 use Aculect\AICompanion\Intelligence\InternalLinkSuggestionRepository;
 use Aculect\AICompanion\Intelligence\InternalLinkTargetInspector;
@@ -22,8 +23,6 @@ use Aculect\AICompanion\Intelligence\Memory\MemoryService;
  * Exposes indexed search, chunk retrieval, link suggestions, memories, and batch refresh to MCP clients.
  */
 final class IntelligenceIndexAbilities extends AbstractAbilityService {
-
-	private const CANONICAL_FETCH_TEXT_LIMIT = 120000;
 
 	/**
 	 * Search WordPress content using the canonical MCP retrieval contract.
@@ -37,34 +36,48 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			return array( 'results' => array() );
 		}
 
-		$items = array();
-		if ( $this->index_runtime_available() ) {
-			$result = $this->search_items(
-				array(
-					'query'    => $query,
-					'per_page' => 10,
-					'context'  => 'compact',
-				)
-			);
-			$items  = (array) ( $result['items'] ?? array() );
-		}
-
-		if ( array() === $items ) {
-			$items = $this->degraded_live_items(
-				array(
-					'query'    => $query,
-					'per_page' => 10,
-				)
-			);
-		}
+		$items = $this->first_readable_items( array( 'query' => $query ) );
 
 		return array(
 			'results' => array_values(
 				array_filter(
-					array_map( array( $this, 'canonical_search_result' ), $items )
+					array_map( array( new CanonicalContentDocument(), 'canonical_search_result' ), $items )
 				)
 			),
 		);
+	}
+
+	/**
+	 * Collect a single bounded batch for canonical search and workflow loops.
+	 * These consumers cannot request the next page themselves.
+	 *
+	 * @param array<string, mixed> $args Search filters.
+	 * @return list<array<string, mixed>>
+	 */
+	public function first_readable_items( array $args ): array {
+		$args['per_page'] = max( 1, min( 50, absint( $args['per_page'] ?? 10 ) ) );
+		if ( ! $this->index_runtime_available() ) {
+			return $this->degraded_live_items( $args );
+		}
+
+		$args['include_total']         = false;
+		$args['include_index_summary'] = false;
+		$repo                          = $this->repo();
+		$items                         = array();
+		for ( $page = 1; $page <= 5; ++$page ) {
+			$args['page'] = $page;
+			$result       = $repo->search_items( $args );
+			if ( 1 === $page && empty( $result['items'] ) ) {
+				return $this->degraded_live_items( $args );
+			}
+
+			$items = array_merge( $items, $this->filter_readable_items( $result['items'] ) );
+			if ( count( $items ) >= $args['per_page'] || ! $result['has_more'] ) {
+				break;
+			}
+		}
+
+		return array_slice( $items, 0, $args['per_page'] );
 	}
 
 	/**
@@ -100,7 +113,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 
 		$indexed = $this->index_runtime_available() ? $this->repo()->content_item( $post_id ) : array();
 
-		return $this->canonical_post_document( $post, $indexed );
+		return ( new CanonicalContentDocument() )->canonical_post_document( $post, $indexed );
 	}
 
 	/**
@@ -110,27 +123,16 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function search_items( array $args ): array {
-		$result          = $this->repo()->search_items( $args );
-		$result['items'] = $this->filled_readable_items( $args, $result );
-
-		$should_degrade = '' !== trim( (string) ( $args['query'] ?? '' ) ) || absint( $args['max_word_count'] ?? 0 ) > 0;
-		if ( array() === $result['items'] && $should_degrade ) {
-			$live = $this->degraded_live_items( $args );
-			if ( array() !== $live ) {
-				$result['items']           = $live;
-				$result['degraded']        = true;
-				$result['degraded_reason'] = $this->repo()->summary_is_empty() ? 'index_empty' : 'index_no_match';
-			}
-		}
-
-		$result          = $this->filtered_result_metadata( $result, $result['items'] );
+		$result          = $this->readable_search_page( $args, false );
 		$result['usage'] = array(
 			'preferred_next_step' => 'Use content_search_chunks when a result needs section-level context or block markup.',
 			'freshness'           => 'Rows marked stale should be refreshed with content_index_refresh_batch before large edits.',
 		);
 		if ( true === ( $result['degraded'] ?? false ) ) {
-			$result['usage']['degraded'] = 'Results came from a live WordPress query, not the intelligence index. Call content_index_refresh_batch with mode=queued, then retry for indexed results with summaries and section data.';
-			$result['next_actions']      = array( 'Call content_index_refresh_batch with mode=queued to build the index, then retry content_search_items.' );
+			unset( $result['has_more'] );
+			$result['total_is_estimated'] = true;
+			$result['usage']['degraded']  = 'This is a limited live WordPress sample, not a complete indexed page. Call content_index_refresh_batch with mode=queued, then retry for indexed results and pagination.';
+			$result['next_actions']       = array( 'Call content_index_refresh_batch with mode=queued to build the index, then retry content_search_items.' );
 		}
 
 		return $result;
@@ -147,7 +149,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return list<array<string, mixed>>
 	 */
 	private function degraded_live_items( array $args ): array {
-		if ( ! function_exists( 'get_posts' ) || ! current_user_can( 'edit_posts' ) ) {
+		if ( ! function_exists( 'get_posts' ) || ! current_user_can( 'edit_posts' ) || array_key_exists( 'stale', $args ) ) {
 			return array();
 		}
 
@@ -221,9 +223,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function search_chunks( array $args ): array {
-		$result          = $this->repo()->search_chunks( $args );
-		$result['items'] = $this->filled_readable_chunks( $args, $result );
-		$result          = $this->filtered_result_metadata( $result, $result['items'] );
+		$result          = $this->readable_search_page( $args, true );
 		$result['usage'] = array(
 			'compact' => 'Compact responses include section text snippets for fast planning.',
 			'full'    => 'Use context=full only when exact serialized block markup is needed for a long-form section update.',
@@ -233,12 +233,37 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	}
 
 	/**
+	 * Both ranking paths need a bounded set of readable candidates. The caller
+	 * supplies its own access-aware summary, so skip global aggregates here.
+	 *
+	 * @param string               $query Search text.
+	 * @param array<string, mixed> $args  Discovery filters.
+	 * @param int                  $limit Requested suggestion count.
+	 * @return list<array<string, mixed>>
+	 */
+	private function related_candidates( string $query, array $args, int $limit ): array {
+		$result = $this->repo()->search_items(
+			array(
+				'query'                 => $query,
+				'post_type'             => $args['post_type'] ?? '',
+				'status'                => $args['status'] ?? '',
+				'per_page'              => min( 50, max( $limit * 3, 10 ) ),
+				'include_total'         => false,
+				'include_index_summary' => false,
+			)
+		);
+
+		return $this->filter_readable_items( (array) ( $result['items'] ?? array() ) );
+	}
+
+	/**
 	 * Find related indexed content for a source post or topic.
 	 *
 	 * @param array<string, mixed> $args Related-content args.
 	 * @return array<string, mixed>
 	 */
 	public function find_related( array $args ): array {
+		$ranking = new InternalLinkRanking();
 		$post_id = absint( $args['post_id'] ?? 0 );
 		$source  = $post_id > 0 ? $this->repo()->content_item( $post_id ) : array();
 		$query   = sanitize_text_field( (string) ( $args['query'] ?? '' ) );
@@ -255,24 +280,16 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			return $this->error_response( 'invalid_query', 'Provide post_id for an indexed source item or a related-content query.' );
 		}
 
-		$limit  = max( 1, min( 20, absint( $args['limit'] ?? 10 ) ) );
-		$result = $this->repo()->search_items(
-			array(
-				'query'     => $query,
-				'post_type' => $args['post_type'] ?? '',
-				'status'    => $args['status'] ?? '',
-				'per_page'  => min( 50, max( $limit * 3, 10 ) ),
-			)
-		);
+		$limit = max( 1, min( 20, absint( $args['limit'] ?? 10 ) ) );
 
 		$items = array_values(
 			array_filter(
-				$this->filter_readable_items( (array) ( $result['items'] ?? array() ) ),
+				$this->related_candidates( $query, $args, $limit ),
 				static fn ( array $item ): bool => (int) ( $item['id'] ?? 0 ) !== $post_id
 			)
 		);
 
-		$items = $this->rank_items( $query, $items );
+		$items = $ranking->rank_items( $query, $items );
 
 		return array(
 			'items'        => array_slice( $items, 0, $limit ),
@@ -292,6 +309,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	 * @return array<string, mixed>
 	 */
 	public function find_internal_links( array $args ): array {
+		$ranking   = new InternalLinkRanking();
 		$source_id = absint( $args['source_id'] ?? 0 );
 		$topic     = sanitize_text_field( (string) ( $args['topic'] ?? $args['query'] ?? '' ) );
 		$source    = $source_id > 0 ? $this->repo()->content_item( $source_id ) : array();
@@ -311,18 +329,10 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 
 		$already_linked = $source_id > 0 ? $this->repo()->linked_target_ids( $source_id ) : array();
 		$limit          = max( 1, min( (int) $policy['limits']['max_suggestions_per_source'], absint( $args['limit'] ?? $policy['limits']['max_suggestions_per_source'] ) ) );
-		$result         = $this->repo()->search_items(
-			array(
-				'query'     => $topic,
-				'post_type' => $args['post_type'] ?? '',
-				'status'    => $args['status'] ?? '',
-				'per_page'  => min( 50, max( $limit * 3, 10 ) ),
-			)
-		);
 		$related_items  = $this->internal_link_policy()->filter_candidates(
 			0,
 			$source,
-			$this->rank_items( $topic, $this->filter_readable_items( (array) ( $result['items'] ?? array() ) ) )
+			$ranking->rank_items( $topic, $this->related_candidates( $topic, $args, $limit ) )
 		);
 		$target_ids     = array_values(
 			array_filter(
@@ -339,11 +349,11 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 
 		$link_stats = $this->repo()->internal_link_stats( $target_ids );
 		$anchors    = array_map(
-			fn ( array $item ): string => $this->anchor_text( $item, $topic ),
+			fn ( array $item ): string => $ranking->anchor_text( $item, $topic ),
 			$related_items
 		);
 		$usage      = $this->repo()->internal_link_anchor_usage( $anchors, $source_id );
-		$source_seo = $source_id > 0 ? $this->seo_terms_for_post( $source_id ) : array();
+		$source_seo = $source_id > 0 ? $ranking->seo_terms_for_post( $source_id ) : array();
 		$excluded   = array(
 			'self_links'             => 0,
 			'already_linked_targets' => 0,
@@ -366,17 +376,17 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 				continue;
 			}
 
-			$anchor  = $this->anchor_text( $item, $topic );
-			$quality = $this->internal_link_quality(
+			$anchor  = $ranking->anchor_text( $item, $topic );
+			$quality = $ranking->internal_link_quality(
 				$source,
 				$item,
 				$anchor,
 				$topic,
 				$link_stats[ $id ] ?? array(),
 				$link_stats[ $source_id ] ?? array(),
-				$usage[ $this->anchor_key( $anchor ) ] ?? array(),
+				$usage[ $ranking->anchor_key( $anchor ) ] ?? array(),
 				$source_seo,
-				$this->seo_terms_for_post( $id )
+				$ranking->seo_terms_for_post( $id )
 			);
 
 			$items[] = array(
@@ -405,7 +415,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			'total'              => count( $items ),
 			'source_post'        => $source,
 			'topic'              => $topic,
-			'already_linked_ids' => $already_linked,
+			'already_linked_ids' => $this->visible_link_targets( $already_linked ),
 			'context'            => 'compact',
 			'index'              => $this->index_summary_for_items( $items ),
 			'quality_summary'    => array(
@@ -426,20 +436,36 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	}
 
 	/**
+	 * Keep all graph edges for duplicate suppression, but disclose only targets
+	 * the current actor may still access. Indexed visibility can be stale.
+	 *
+	 * @param int[] $ids Linked targets from the source post.
+	 * @return list<int>
+	 */
+	private function visible_link_targets( array $ids ): array {
+		if ( $ids && function_exists( '_prime_post_caches' ) ) {
+			_prime_post_caches( $ids, false, false );
+		}
+
+		return array_values( array_filter( $ids, $this->can_read_post( ... ) ) );
+	}
+
+	/**
 	 * Audit indexed content for internal-link health signals.
 	 *
 	 * @param array<string, mixed> $args Audit args.
 	 * @return array<string, mixed>
 	 */
 	public function audit_internal_links( array $args ): array {
-		$state = sanitize_key( (string) ( $args['state'] ?? 'needs_review' ) );
+		$window = new InternalLinkAuditWindow( $this->repo(), $args );
+		$state  = sanitize_key( (string) ( $args['state'] ?? 'needs_review' ) );
 		if ( in_array( $state, array( 'broken', 'missing_target', 'unreadable_target', 'unpublished_target', 'stale_permalink', 'redirected' ), true ) ) {
 			$result = $this->audit_internal_link_targets( $args, $state );
 
-			return $this->with_internal_link_health( $result, $args );
+			return $this->with_internal_link_health( $result, $args, $window );
 		}
 
-		$result = $this->repo()->internal_link_audit( $args );
+		$result = $window->page();
 		$policy = $this->internal_link_policy()->active();
 		$items  = array_values(
 			array_filter(
@@ -475,169 +501,46 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			'policy'          => $this->internal_link_policy()->guidance(),
 		);
 
-		return $this->with_internal_link_health( $result, $args );
+		return $this->with_internal_link_health( $result, $args, $window );
 	}
 
 	/**
 	 * Add a compact internal-link health summary and action queue.
 	 *
-	 * @param array<string, mixed> $result Audit result.
-	 * @param array<string, mixed> $args   Audit args.
+	 * @param array<string, mixed>    $result Audit result.
+	 * @param array<string, mixed>    $args   Audit args.
+	 * @param InternalLinkAuditWindow $window Current audit windows.
 	 * @return array<string, mixed>
 	 */
-	private function with_internal_link_health( array $result, array $args ): array {
-		$thresholds = (array) ( $result['thresholds'] ?? $this->internal_link_thresholds( $args ) );
-		$queue      = $this->internal_link_action_queue( $args, $thresholds );
-		$counts     = $this->internal_link_health_counts( $args, $thresholds, $result, $queue );
-
-		$result['health_summary'] = array(
-			'score'       => $this->internal_link_health_score( $counts ),
-			'status'      => $this->internal_link_health_status( $counts ),
-			'counts'      => $counts,
-			'read_only'   => true,
-			'scope'       => $counts['filtered_by_access'] ? 'visible_content' : 'site_index',
-			'methodology' => array(
-				'version' => 'internal-link-health-v1',
-				'basis'   => 'Bounded local content index, link graph, internal-link policy, anchor warnings, and indexed target-state signals.',
-				'claim'   => 'Site-structure and discoverability guidance only; this is not an SEO ranking guarantee.',
-			),
-		);
-		$result['action_queue']   = $queue;
-		$result['next_actions']   = array_values(
-			array_unique(
-				array_merge(
-					(array) ( $result['next_actions'] ?? array() ),
-					array(
-						'Work through action_queue in priority order; every action is review-only and requires a separate content edit.',
-						'Refresh stale index rows before relying on link counts for large cleanup decisions.',
-					)
-				)
-			)
-		);
-
-		return $result;
-	}
-
-	/**
-	 * Build normalized internal-link audit thresholds.
-	 *
-	 * @param array<string, mixed> $args Audit args.
-	 * @return array{min_inbound_links:int,thin_word_count:int,max_outbound_links:int}
-	 */
-	private function internal_link_thresholds( array $args ): array {
-		return array(
-			'min_inbound_links'  => max( 1, min( 100, absint( $args['min_inbound_links'] ?? 2 ) ) ),
-			'thin_word_count'    => max( 1, min( 5000, absint( $args['thin_word_count'] ?? 300 ) ) ),
-			'max_outbound_links' => max( 1, min( 500, absint( $args['max_outbound_links'] ?? 25 ) ) ),
-		);
-	}
-
-	/**
-	 * Build compact health counts.
-	 *
-	 * @param array<string, mixed> $args       Audit args.
-	 * @param array<string, int>   $thresholds Audit thresholds.
-	 * @param array<string, mixed> $result     Current audit result.
-	 * @param array<string, mixed> $queue      Action queue result.
-	 * @return array<string, mixed>
-	 */
-	private function internal_link_health_counts( array $args, array $thresholds, array $result, array $queue ): array {
-		$index             = (array) ( $result['index'] ?? array() );
-		$filtered          = ! empty( $result['filtered_by_access'] );
-		$global_index      = ! $filtered && $this->can_view_global_index_summary();
-		$total_items       = $global_index ? (int) ( $index['total_items'] ?? 0 ) : (int) ( $index['visible_items'] ?? $result['visible_total'] ?? 0 );
-		$stale_index_items = $global_index ? (int) ( $index['stale_items'] ?? 0 ) : (int) ( $index['stale_visible_items'] ?? 0 );
-
-		$counts = array(
-			'total_indexed_items'       => max( 0, $total_items ),
-			'orphan_content'            => 0,
-			'underlinked_content'       => 0,
-			'thin_content'              => 0,
-			'stale_index_rows'          => max( 0, $stale_index_items ),
-			'link_heavy_content'        => 0,
-			'broken_internal_links'     => 0,
-			'stale_internal_links'      => 0,
-			'anchor_quality_warnings'   => 0,
-			'pending_suggestions'       => (int) ( $queue['total'] ?? count( (array) ( $queue['items'] ?? array() ) ) ),
-			'filtered_by_access'        => $filtered,
-			'total_is_estimated'        => ! empty( $result['total_is_estimated'] ),
-			'large_site_bounds_applied' => ! empty( $queue['has_more'] ),
-			'candidate_scan_limit'      => (int) ( $queue['bounds']['candidate_scan_limit'] ?? 0 ),
-			'action_queue_return_limit' => (int) ( $queue['bounds']['return_limit'] ?? 0 ),
-		);
-
-		if ( $global_index ) {
-			foreach ( array( 'orphan', 'underlinked', 'thin', 'link_heavy' ) as $state ) {
-				$state_result                        = $this->repo()->internal_link_audit(
-					array_merge(
-						$args,
-						$thresholds,
-						array(
-							'state'    => $state,
-							'page'     => 1,
-							'per_page' => 1,
-						)
-					)
-				);
-				$key                                 = 'orphan' === $state ? 'orphan_content' : $state . '_content';
-				$counts[ $key ]                      = (int) ( $state_result['total'] ?? 0 );
-				$counts['large_site_bounds_applied'] = $counts['large_site_bounds_applied'] || (int) ( $state_result['total'] ?? 0 ) > 1;
-			}
-		} else {
-			foreach ( (array) ( $result['items'] ?? array() ) as $item ) {
-				if ( ! is_array( $item ) ) {
-					continue;
-				}
-
-				$flags = (array) ( $item['flags'] ?? array() );
-				if ( in_array( 'orphan', $flags, true ) ) {
-					++$counts['orphan_content'];
-				}
-				if ( in_array( 'underlinked', $flags, true ) ) {
-					++$counts['underlinked_content'];
-				}
-				if ( in_array( 'thin', $flags, true ) ) {
-					++$counts['thin_content'];
-				}
-				if ( in_array( 'link_heavy', $flags, true ) ) {
-					++$counts['link_heavy_content'];
-				}
+	private function with_internal_link_health( array $result, array $args, InternalLinkAuditWindow $window ): array {
+		$thresholds = $result['thresholds'] ?? InternalLinkAuditQuery::thresholds( $args );
+		$queue      = $this->internal_link_action_queue( $args, $thresholds, $window );
+		$totals     = null;
+		if ( empty( $result['filtered_by_access'] ) && $this->can_view_global_index_summary() ) {
+			$totals = $this->repo()->internal_link_audit_counts( $args );
+			// Target audits count links, not content rows.
+			if ( ! isset( $result['audit_type'] ) ) {
+				$result['total'] = $totals[ $result['filters']['state'] ];
 			}
 		}
 
-		foreach ( (array) ( $queue['items'] ?? array() ) as $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
-			$action = (string) ( $item['action'] ?? '' );
-			if ( 'fix_broken_link' === $action ) {
-				++$counts['broken_internal_links'];
-			}
-			if ( in_array( $action, array( 'refresh_stale_index', 'fix_stale_link_target' ), true ) ) {
-				++$counts['stale_internal_links'];
-			}
-			if ( 'review_anchor_quality' === $action ) {
-				++$counts['anchor_quality_warnings'];
-			}
-		}
-
-		return $counts;
+		return ( new InternalLinkHealth() )->append( $result, $queue, $totals );
 	}
 
 	/**
 	 * Return a prioritized, bounded action queue.
 	 *
-	 * @param array<string, mixed> $args       Audit args.
-	 * @param array<string, int>   $thresholds Audit thresholds.
+	 * @param array<string, mixed>    $args       Audit args.
+	 * @param array<string, int>      $thresholds Audit thresholds.
+	 * @param InternalLinkAuditWindow $window Current audit windows.
 	 * @return array<string, mixed>
 	 */
-	private function internal_link_action_queue( array $args, array $thresholds ): array {
-		$limit      = max( 1, min( 50, absint( $args['queue_limit'] ?? $args['per_page'] ?? 10 ) ) );
-		$scan_limit = max( $limit, min( 50, $limit * 3 ) );
+	private function internal_link_action_queue( array $args, array $thresholds, InternalLinkAuditWindow $window ): array {
+		$limit      = $window->queue_limit;
+		$scan_limit = $window->scan_limit;
 		$candidates = array_merge(
 			$this->internal_link_target_actions( $args, $scan_limit ),
-			$this->internal_link_content_actions( $args, $thresholds, $scan_limit )
+			$this->internal_link_content_actions( $window, $thresholds )
 		);
 		$candidates = array_values( $candidates );
 		$total      = count( $candidates );
@@ -688,7 +591,8 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 					'per_page' => $scan_limit,
 				)
 			),
-			'broken'
+			'broken',
+			true
 		);
 		$actions = array();
 
@@ -736,27 +640,17 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	/**
 	 * Return action candidates for content-level internal-link health flags.
 	 *
-	 * @param array<string, mixed> $args       Audit args.
-	 * @param array<string, int>   $thresholds Audit thresholds.
-	 * @param int                  $scan_limit Candidate scan limit.
+	 * @param InternalLinkAuditWindow $window     Current audit windows.
+	 * @param array<string, int>      $thresholds Audit thresholds.
 	 * @return list<array<string, mixed>>
 	 */
-	private function internal_link_content_actions( array $args, array $thresholds, int $scan_limit ): array {
-		$result  = $this->repo()->internal_link_audit(
-			array_merge(
-				$args,
-				$thresholds,
-				array(
-					'state'    => 'needs_review',
-					'page'     => 1,
-					'per_page' => $scan_limit,
-				)
-			)
-		);
+	private function internal_link_content_actions( InternalLinkAuditWindow $window, array $thresholds ): array {
 		$policy  = $this->internal_link_policy()->active();
 		$actions = array();
+		$items   = $window->candidates();
+		$this->prime_post_caches( $items, 'id' );
 
-		foreach ( (array) ( $result['items'] ?? array() ) as $item ) {
+		foreach ( $items as $item ) {
 			if ( ! is_array( $item ) || ! $this->can_read_post( (int) ( $item['post_id'] ?? $item['id'] ?? 0 ) ) || ! $this->internal_link_policy()->allows_item( $item, $policy ) ) {
 				continue;
 			}
@@ -835,60 +729,16 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Score internal-link health from local signals.
-	 *
-	 * @param array<string, mixed> $counts Health counts.
-	 */
-	private function internal_link_health_score( array $counts ): int {
-		$total  = max( 1, (int) ( $counts['total_indexed_items'] ?? 0 ) );
-		$score  = 100;
-		$score -= min( 30, (int) ceil( ( (int) $counts['orphan_content'] / $total ) * 30 ) );
-		$score -= min( 18, (int) ceil( ( (int) $counts['underlinked_content'] / $total ) * 18 ) );
-		$score -= min( 14, (int) ceil( ( (int) $counts['stale_index_rows'] / $total ) * 14 ) );
-		$score -= min( 10, (int) ceil( ( (int) $counts['link_heavy_content'] / $total ) * 10 ) );
-		$score -= min( 8, (int) ceil( ( (int) $counts['thin_content'] / $total ) * 8 ) );
-		$score -= min( 20, (int) ( $counts['broken_internal_links'] ?? 0 ) * 6 );
-		$score -= min( 12, (int) ( $counts['stale_internal_links'] ?? 0 ) * 4 );
-		$score -= min( 8, (int) ( $counts['anchor_quality_warnings'] ?? 0 ) * 2 );
-
-		if ( 0 === (int) ( $counts['total_indexed_items'] ?? 0 ) ) {
-			$score = 0;
-		}
-
-		return max( 0, min( 100, $score ) );
-	}
-
-	/**
-	 * Convert a numeric health score into a compact status.
-	 *
-	 * @param array<string, mixed> $counts Health counts.
-	 */
-	private function internal_link_health_status( array $counts ): string {
-		if ( 0 === (int) ( $counts['total_indexed_items'] ?? 0 ) ) {
-			return 'empty_index';
-		}
-
-		$score = $this->internal_link_health_score( $counts );
-		if ( $score >= 85 ) {
-			return 'healthy';
-		}
-		if ( $score >= 65 ) {
-			return 'needs_attention';
-		}
-
-		return 'needs_work';
-	}
-
-	/**
 	 * Audit indexed outbound internal links for broken or stale targets.
 	 *
 	 * @param array<string, mixed> $args  Audit args.
 	 * @param string               $state Requested target state.
+	 * @param bool                 $queue_only Read only items for the internal action queue.
 	 * @return array<string, mixed>
 	 */
-	private function audit_internal_link_targets( array $args, string $state ): array {
+	private function audit_internal_link_targets( array $args, string $state, bool $queue_only = false ): array {
 		$args['state'] = 'broken';
-		$result        = $this->repo()->internal_link_target_audit( $args );
+		$result        = $this->repo()->internal_link_target_audit( $args, ! $queue_only && $this->can_view_global_index_summary() );
 		$policy        = $this->internal_link_policy()->active();
 		$inspector     = new InternalLinkTargetInspector();
 		$items         = array();
@@ -922,6 +772,10 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			);
 		}
 
+		if ( $queue_only ) {
+			return array( 'items' => $items );
+		}
+
 		$result['items']         = $items;
 		$result['visible_total'] = count( $items );
 		$result['filters']       = array_merge( (array) ( $result['filters'] ?? array() ), array( 'state' => $state ) );
@@ -934,7 +788,9 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			$result['total_is_estimated'] = true;
 		}
 
-		$result['index']        = $this->index_summary_for_link_targets( $items );
+		if ( $result['filtered_by_access'] ) {
+			$result['index'] = $this->index_summary_for_link_targets( $items );
+		}
 		$result['summary']      = array(
 			'returned_items' => count( $items ),
 			'state'          => $state,
@@ -1575,31 +1431,6 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Convert an indexed item row to the canonical MCP search result shape.
-	 *
-	 * @param array<string, mixed> $item Indexed or live item row.
-	 * @return array<string, string>
-	 */
-	private function canonical_search_result( array $item ): array {
-		$post_id = absint( $item['id'] ?? $item['post_id'] ?? 0 );
-		if ( $post_id <= 0 ) {
-			return array();
-		}
-
-		$title = sanitize_text_field( (string) ( $item['title'] ?? $item['post_title'] ?? '' ) );
-		$url   = $this->canonical_item_url( $item, $post_id );
-		if ( '' === $url ) {
-			return array();
-		}
-
-		return array(
-			'id'    => 'wp-post:' . $post_id,
-			'title' => '' === $title ? 'Untitled' : $title,
-			'url'   => $url,
-		);
-	}
-
-	/**
 	 * Resolve a canonical post ID.
 	 *
 	 * @param string $id Canonical or numeric ID.
@@ -1655,208 +1486,12 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			return $this->error_response( 'index_unavailable', 'Indexed section fetches require the Aculect content intelligence index.' );
 		}
 
-		$result = $this->search_chunks(
-			array(
-				'post_id'  => $post_id,
-				'context'  => 'full',
-				'per_page' => 50,
-			)
-		);
-
-		foreach ( (array) ( $result['items'] ?? array() ) as $item ) {
-			if ( ! is_array( $item ) ) {
-				continue;
-			}
-
-			if ( (string) ( $item['chunk_id'] ?? '' ) === $chunk_id || (string) ( $item['id'] ?? '' ) === $chunk_id ) {
-				return $this->canonical_chunk_document( $item );
-			}
+		$chunk = $this->repo()->content_chunk( $post_id, $chunk_id );
+		if ( array() !== $chunk ) {
+			return ( new CanonicalContentDocument() )->canonical_chunk_document( $chunk );
 		}
 
 		return $this->error_response( 'not_found', 'No readable indexed section exists for that ID.' );
-	}
-
-	/**
-	 * Build a canonical post document.
-	 *
-	 * @param \WP_Post             $post    Post object.
-	 * @param array<string, mixed> $indexed Optional indexed item metadata.
-	 * @return array<string, mixed>
-	 */
-	private function canonical_post_document( \WP_Post $post, array $indexed ): array {
-		$post_id = absint( $post->ID );
-
-		return array(
-			'id'       => 'wp-post:' . $post_id,
-			'title'    => $this->canonical_post_title( $post, $indexed ),
-			'text'     => $this->canonical_text( ContentIntelligenceAccess::rendered_content( $post ) ),
-			'url'      => $this->canonical_post_url( $post, $indexed ),
-			'metadata' => $this->canonical_metadata(
-				array(
-					'source'       => 'wordpress',
-					'post_id'      => $post_id,
-					'post_type'    => (string) $post->post_type,
-					'status'       => (string) $post->post_status,
-					'slug'         => (string) $post->post_name,
-					'indexed_at'   => (string) ( $indexed['indexed_at'] ?? '' ),
-					'content_hash' => (string) ( $indexed['content_hash'] ?? '' ),
-					'stale'        => (bool) ( $indexed['stale'] ?? false ),
-				)
-			),
-		);
-	}
-
-	/**
-	 * Build a canonical chunk document.
-	 *
-	 * @param array<string, mixed> $chunk Indexed chunk row.
-	 * @return array<string, mixed>
-	 */
-	private function canonical_chunk_document( array $chunk ): array {
-		$post_id  = absint( $chunk['post_id'] ?? 0 );
-		$chunk_id = sanitize_key( (string) ( $chunk['chunk_id'] ?? $chunk['id'] ?? '' ) );
-		$heading  = sanitize_text_field( (string) ( $chunk['heading'] ?? '' ) );
-		$title    = '' !== $heading ? $heading : sanitize_text_field( (string) ( $chunk['post_title'] ?? '' ) );
-		$text     = (string) ( $chunk['block_markup'] ?? '' );
-		if ( '' === $text ) {
-			$text = (string) ( $chunk['text'] ?? '' );
-		}
-
-		return array(
-			'id'       => 'wp-chunk:' . $post_id . ':' . $chunk_id,
-			'title'    => '' === $title ? 'Untitled section' : $title,
-			'text'     => $this->canonical_text( $text ),
-			'url'      => $this->append_url_fragment(
-				$this->safe_url( (string) ( $chunk['permalink'] ?? '' ) ),
-				(string) ( $chunk['anchor'] ?? '' )
-			),
-			'metadata' => $this->canonical_metadata(
-				array(
-					'source'        => 'wordpress_index_chunk',
-					'post_id'       => $post_id,
-					'post_type'     => (string) ( $chunk['post_type'] ?? '' ),
-					'status'        => (string) ( $chunk['post_status'] ?? '' ),
-					'chunk_id'      => $chunk_id,
-					'section_index' => absint( $chunk['section_index'] ?? 0 ),
-					'content_hash'  => (string) ( $chunk['content_hash'] ?? '' ),
-					'stale'         => (bool) ( $chunk['stale'] ?? false ),
-				)
-			),
-		);
-	}
-
-	/**
-	 * Return a canonical title for one post.
-	 *
-	 * @param \WP_Post             $post    Post object.
-	 * @param array<string, mixed> $indexed Optional indexed item metadata.
-	 */
-	private function canonical_post_title( \WP_Post $post, array $indexed ): string {
-		$title = sanitize_text_field( (string) ( $indexed['title'] ?? '' ) );
-		if ( '' === $title ) {
-			$title = sanitize_text_field( (string) $post->post_title );
-		}
-
-		return '' === $title ? 'Untitled' : $title;
-	}
-
-	/**
-	 * Return a canonical URL for one post.
-	 *
-	 * @param \WP_Post             $post    Post object.
-	 * @param array<string, mixed> $indexed Optional indexed item metadata.
-	 */
-	private function canonical_post_url( \WP_Post $post, array $indexed ): string {
-		$url = $this->safe_url( (string) ( $indexed['permalink'] ?? '' ) );
-		if ( '' !== $url ) {
-			return $url;
-		}
-
-		if ( function_exists( 'get_permalink' ) ) {
-			$permalink = get_permalink( $post );
-			if ( is_string( $permalink ) ) {
-				$url = $this->safe_url( $permalink );
-			}
-		}
-
-		return '' !== $url ? $url : $this->fallback_post_url( absint( $post->ID ) );
-	}
-
-	/**
-	 * Return a canonical URL for a search item.
-	 *
-	 * @param array<string, mixed> $item    Indexed or live item row.
-	 * @param int                  $post_id Post ID.
-	 */
-	private function canonical_item_url( array $item, int $post_id ): string {
-		$url = $this->safe_url( (string) ( $item['url'] ?? $item['permalink'] ?? '' ) );
-
-		return '' !== $url ? $url : $this->fallback_post_url( $post_id );
-	}
-
-	/**
-	 * Return a fallback post URL when permalink helpers are unavailable.
-	 *
-	 * @param int $post_id Post ID.
-	 */
-	private function fallback_post_url( int $post_id ): string {
-		$path = '?p=' . max( 0, $post_id );
-
-		return function_exists( 'home_url' ) ? $this->safe_url( home_url( $path ) ) : $this->safe_url( 'https://example.com/' . $path );
-	}
-
-	/**
-	 * Strip markup and bound canonical fetch text.
-	 *
-	 * @param string $text Raw text or block markup.
-	 */
-	private function canonical_text( string $text ): string {
-		$text = wp_strip_all_tags( $text );
-		$text = trim( preg_replace( '/\s+/', ' ', $text ) ?? '' );
-
-		return strlen( $text ) > self::CANONICAL_FETCH_TEXT_LIMIT ? substr( $text, 0, self::CANONICAL_FETCH_TEXT_LIMIT ) : $text;
-	}
-
-	/**
-	 * Return only useful metadata values.
-	 *
-	 * @param array<string, mixed> $metadata Metadata.
-	 * @return array<string, mixed>
-	 */
-	private function canonical_metadata( array $metadata ): array {
-		return array_filter(
-			$metadata,
-			static fn ( mixed $value ): bool => null !== $value && '' !== $value
-		);
-	}
-
-	/**
-	 * Sanitize a URL string.
-	 *
-	 * @param string $url Raw URL.
-	 */
-	private function safe_url( string $url ): string {
-		$url = trim( $url );
-		if ( '' === $url ) {
-			return '';
-		}
-
-		return function_exists( 'esc_url_raw' ) ? esc_url_raw( $url ) : $url;
-	}
-
-	/**
-	 * Append a fragment to a URL when one is available.
-	 *
-	 * @param string $url      Base URL.
-	 * @param string $fragment Raw fragment.
-	 */
-	private function append_url_fragment( string $url, string $fragment ): string {
-		$fragment = sanitize_key( $fragment );
-		if ( '' === $url || '' === $fragment ) {
-			return $url;
-		}
-
-		return strtok( $url, '#' ) . '#' . $fragment;
 	}
 
 	/**
@@ -1869,276 +1504,6 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 			&& method_exists( $wpdb, 'prepare' )
 			&& method_exists( $wpdb, 'get_row' )
 			&& method_exists( $wpdb, 'get_results' );
-	}
-
-	/**
-	 * Rank items by token overlap.
-	 *
-	 * @param string                     $query Search query.
-	 * @param list<array<string, mixed>> $items Items.
-	 * @return list<array<string, mixed>>
-	 */
-	private function rank_items( string $query, array $items ): array {
-		$query_tokens = $this->tokens( $query );
-
-		foreach ( $items as &$item ) {
-			$haystack      = implode( ' ', array( $item['title'] ?? '', $item['summary'] ?? '', $item['excerpt'] ?? '' ) );
-			$tokens        = $this->tokens( (string) $haystack );
-			$overlap       = count( array_intersect( $query_tokens, $tokens ) );
-			$item['score'] = ( $overlap * 10 ) + min( 10, (int) floor( (int) ( $item['word_count'] ?? 0 ) / 250 ) );
-		}
-		unset( $item );
-
-		usort(
-			$items,
-			static function ( array $a, array $b ): int {
-				$score_compare = (int) ( $b['score'] ?? 0 ) <=> (int) ( $a['score'] ?? 0 );
-				if ( 0 !== $score_compare ) {
-					return $score_compare;
-				}
-
-				return strcmp( (string) ( $a['title'] ?? '' ), (string) ( $b['title'] ?? '' ) );
-			}
-		);
-
-		return $items;
-	}
-
-	/**
-	 * Tokenize text for deterministic relevance scoring.
-	 *
-	 * @param string $text Text.
-	 * @return list<string>
-	 */
-	private function tokens( string $text ): array {
-		$text  = strtolower( preg_replace( '/[^a-zA-Z0-9 ]+/', ' ', $text ) ?? '' );
-		$parts = preg_split( '/\s+/', $text );
-		if ( ! is_array( $parts ) ) {
-			return array();
-		}
-
-		$stopwords = array_flip( array( 'a', 'an', 'and', 'are', 'as', 'at', 'for', 'from', 'in', 'is', 'of', 'on', 'or', 'the', 'to', 'with' ) );
-		$tokens    = array_values(
-			array_filter(
-				array_unique( $parts ),
-				static fn ( string $token ): bool => strlen( $token ) > 2 && ! isset( $stopwords[ $token ] )
-			)
-		);
-
-		return array_slice( $tokens, 0, 40 );
-	}
-
-	/**
-	 * Pick a concise anchor suggestion.
-	 *
-	 * @param array<string, mixed> $item  Candidate item.
-	 * @param string               $topic Source topic.
-	 */
-	private function anchor_text( array $item, string $topic ): string {
-		$title  = sanitize_text_field( (string) ( $item['title'] ?? '' ) );
-		$tokens = $this->tokens( $topic );
-
-		foreach ( $tokens as $token ) {
-			if ( false !== stripos( $title, $token ) ) {
-				return $title;
-			}
-		}
-
-		return '' !== $title ? $title : 'related resource';
-	}
-
-	/**
-	 * Score one internal-link candidate for anchor quality and review safety.
-	 *
-	 * @param array<string, mixed> $source       Source indexed row.
-	 * @param array<string, mixed> $target       Target indexed row.
-	 * @param string               $anchor       Suggested anchor text.
-	 * @param string               $topic        Source topic/query.
-	 * @param array<string, mixed> $target_stats Target link stats.
-	 * @param array<string, mixed> $source_stats Source link stats.
-	 * @param array<string, mixed> $anchor_usage Existing anchor usage stats.
-	 * @param array<string>        $source_seo   Source SEO terms.
-	 * @param array<string>        $target_seo   Target SEO terms.
-	 * @return array{score: int, confidence: string, reasons: list<string>, warnings: list<string>, signals: array<string, mixed>}
-	 */
-	private function internal_link_quality( array $source, array $target, string $anchor, string $topic, array $target_stats, array $source_stats, array $anchor_usage, array $source_seo, array $target_seo ): array {
-		$source_terms = $this->metadata_terms( $source );
-		$target_terms = $this->metadata_terms( $target );
-		$shared_terms = array_values( array_intersect( $source_terms, $target_terms ) );
-		$shared_seo   = array_values( array_intersect( $source_seo, $target_seo ) );
-		$overlap      = count( array_intersect( $this->tokens( $topic ), $this->tokens( implode( ' ', array( $target['title'] ?? '', $target['summary'] ?? '', $target['excerpt'] ?? '' ) ) ) ) );
-		$score        = 55 + min( 20, max( 0, (int) ( $target['score'] ?? 0 ) ) );
-		$reasons      = array( 'Indexed content overlaps with the source topic and is not already linked from the source item.' );
-		$warnings     = array();
-		$anchor_total = (int) ( $anchor_usage['total'] ?? 0 );
-		$target_in    = (int) ( $target_stats['inbound_internal_links'] ?? 0 );
-		$target_out   = (int) ( $target_stats['outbound_internal_links'] ?? 0 );
-		$source_out   = (int) ( $source_stats['outbound_internal_links'] ?? 0 );
-
-		if ( $overlap > 0 ) {
-			$score    += min( 10, $overlap * 2 );
-			$reasons[] = 'Target title or summary shares query terms with the source context.';
-		} else {
-			$score     -= 10;
-			$warnings[] = 'low_context_match';
-		}
-
-		if ( array() !== $shared_terms ) {
-			$score    += 8;
-			$reasons[] = 'Source and target share indexed taxonomy context.';
-		}
-
-		if ( array() !== $shared_seo ) {
-			$score    += 6;
-			$reasons[] = 'Source and target share locally available SEO keyword context.';
-		}
-
-		if ( $target_in <= 1 ) {
-			$score    += 6;
-			$reasons[] = 'Target has low inbound internal-link coverage in the local index.';
-		}
-
-		if ( $anchor_total > 0 ) {
-			$score     -= min( 25, $anchor_total * 5 );
-			$warnings[] = 'duplicate_anchor';
-		}
-
-		if ( $anchor_total >= 3 || (int) ( $anchor_usage['target_total'] ?? 0 ) >= 3 ) {
-			$score     -= 12;
-			$warnings[] = 'repeated_exact_match_anchor';
-		}
-
-		if ( $this->is_over_optimized_anchor( $anchor, $target, $target_seo ) ) {
-			$score     -= 10;
-			$warnings[] = 'over_optimized_anchor';
-		}
-
-		if ( ! empty( $target['stale'] ) ) {
-			$score     -= 10;
-			$warnings[] = 'stale_index';
-		}
-
-		if ( (int) ( $target['word_count'] ?? 0 ) > 0 && (int) ( $target['word_count'] ?? 0 ) < 250 ) {
-			$score     -= 6;
-			$warnings[] = 'thin_target_context';
-		}
-
-		if ( $target_out > 25 ) {
-			$score     -= 5;
-			$warnings[] = 'target_link_heavy';
-		}
-
-		if ( $source_out > 25 ) {
-			$score     -= 5;
-			$warnings[] = 'source_link_heavy';
-		}
-
-		$score = max( 0, min( 100, $score ) );
-
-		return array(
-			'score'      => $score,
-			'confidence' => $score >= 75 && array() === $warnings ? 'high' : ( $score >= 50 ? 'medium' : 'low' ),
-			'reasons'    => array_values( array_unique( $reasons ) ),
-			'warnings'   => array_values( array_unique( $warnings ) ),
-			'signals'    => array(
-				'anchor_usage_count'    => $anchor_total,
-				'target_inbound_links'  => $target_in,
-				'target_outbound_links' => $target_out,
-				'source_outbound_links' => $source_out,
-				'shared_taxonomy_terms' => array_slice( $shared_terms, 0, 10 ),
-				'shared_seo_terms'      => array_slice( $shared_seo, 0, 10 ),
-				'topic_overlap_terms'   => $overlap,
-				'index_backed'          => true,
-			),
-		);
-	}
-
-	/**
-	 * Return normalized taxonomy term slugs/names from indexed metadata.
-	 *
-	 * @param array<string, mixed> $item Indexed item.
-	 * @return list<string>
-	 */
-	private function metadata_terms( array $item ): array {
-		$metadata = (array) ( $item['metadata'] ?? array() );
-		$terms    = array();
-		foreach ( (array) ( $metadata['terms'] ?? array() ) as $term ) {
-			if ( ! is_array( $term ) ) {
-				continue;
-			}
-
-			$value = (string) ( $term['slug'] ?? $term['name'] ?? '' );
-			$value = $this->anchor_key( $value );
-			if ( '' !== $value ) {
-				$terms[] = $value;
-			}
-		}
-
-		return array_values( array_unique( $terms ) );
-	}
-
-	/**
-	 * Return local SEO focus terms when common SEO plugins expose post meta.
-	 *
-	 * @param int $post_id Post ID.
-	 * @return list<string>
-	 */
-	private function seo_terms_for_post( int $post_id ): array {
-		if ( $post_id <= 0 || ! function_exists( 'get_post_meta' ) ) {
-			return array();
-		}
-
-		$terms = array();
-		foreach ( array( '_yoast_wpseo_focuskw', 'rank_math_focus_keyword' ) as $key ) {
-			$value = get_post_meta( $post_id, $key, true );
-			if ( ! is_scalar( $value ) ) {
-				continue;
-			}
-
-				$parts = preg_split( '/[,|]+/', (string) $value );
-			foreach ( false === $parts ? array() : $parts as $term ) {
-				$term = $this->anchor_key( sanitize_text_field( $term ) );
-				if ( '' !== $term ) {
-					$terms[] = $term;
-				}
-			}
-		}
-
-		return array_values( array_unique( $terms ) );
-	}
-
-	/**
-	 * Detect exact-match or keyword-stuffed anchors that should be reviewed.
-	 *
-	 * @param string               $anchor     Anchor text.
-	 * @param array<string, mixed> $target     Target item.
-	 * @param array<string>        $target_seo Target SEO terms.
-	 */
-	private function is_over_optimized_anchor( string $anchor, array $target, array $target_seo ): bool {
-		$key = $this->anchor_key( $anchor );
-		if ( '' === $key ) {
-			return true;
-		}
-
-		if ( $key === $this->anchor_key( (string) ( $target['title'] ?? '' ) ) ) {
-			return true;
-		}
-
-		if ( in_array( $key, $target_seo, true ) ) {
-			return true;
-		}
-
-		$tokens = $this->tokens( $anchor );
-		return count( $tokens ) >= 5 && count( $tokens ) === count( array_intersect( $tokens, $this->tokens( (string) ( $target['title'] ?? '' ) ) ) );
-	}
-
-	/**
-	 * Normalize anchor-like text for comparisons.
-	 *
-	 * @param string $anchor Anchor text.
-	 */
-	private function anchor_key( string $anchor ): string {
-		return trim( strtolower( preg_replace( '/\s+/', ' ', sanitize_text_field( $anchor ) ) ?? '' ) );
 	}
 
 	/**
@@ -2203,126 +1568,71 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Fill one search page with readable item results by bounded overfetching.
+	 * Keep numbered windows disjoint. A repository lookahead row is not
+	 * evidence of another readable result until its parent passes access.
 	 *
-	 * @param array<string, mixed> $args   Original search args.
-	 * @param array<string, mixed> $result Initial repository result.
-	 * @return list<array<string, mixed>>
+	 * @param array<string, mixed> $args   Search filters and paging.
+	 * @param bool                 $chunks Search sections rather than posts.
+	 * @return array<string, mixed>
 	 */
-	private function filled_readable_items( array $args, array $result ): array {
-		return $this->fill_readable_results(
-			$args,
-			$result,
-			fn ( array $items ): array => $this->filter_readable_items( $items ),
-			fn ( array $query_args ): array => $this->repo()->search_items( $query_args ),
-			'id'
-		);
-	}
-
-	/**
-	 * Fill one search page with readable chunk results by bounded overfetching.
-	 *
-	 * @param array<string, mixed> $args   Original search args.
-	 * @param array<string, mixed> $result Initial repository result.
-	 * @return list<array<string, mixed>>
-	 */
-	private function filled_readable_chunks( array $args, array $result ): array {
-		return $this->fill_readable_results(
-			$args,
-			$result,
-			fn ( array $items ): array => $this->filter_readable_chunks( $items ),
-			fn ( array $query_args ): array => $this->repo()->search_chunks( $query_args ),
-			'chunk_id'
-		);
-	}
-
-	/**
-	 * Bounded overfetch helper for capability-filtered index search.
-	 *
-	 * @param array<string, mixed> $args     Original search args.
-	 * @param array<string, mixed> $result   Initial repository result.
-	 * @param callable             $filter   Capability filter.
-	 * @param callable             $search   Repository search callback.
-	 * @param string               $id_field Stable item ID field.
-	 * @return list<array<string, mixed>>
-	 */
-	private function fill_readable_results( array $args, array $result, callable $filter, callable $search, string $id_field ): array {
-		$per_page = max( 1, min( 50, absint( $args['per_page'] ?? 10 ) ) );
-		$items    = $filter( (array) ( $result['items'] ?? array() ) );
-		if ( $this->can_view_global_index_summary() || count( $items ) >= $per_page ) {
-			return array_slice( $items, 0, $per_page );
+	private function readable_search_page( array $args, bool $chunks ): array {
+		$args['include_total']         = false;
+		$args['include_index_summary'] = false;
+		$repo                          = $this->repo();
+		$result                        = $chunks ? $repo->search_chunks( $args, true ) : $repo->search_items( $args, true );
+		$rows                          = $result['items'];
+		$extra                         = $result['has_more'] ? array_pop( $rows ) : null;
+		$result['items']               = $chunks ? $this->filter_readable_chunks( $rows ) : $this->filter_readable_items( $rows );
+		$result['has_more']            = $this->has_readable_continuation( $args, $chunks, $extra );
+		if ( null === $result['has_more'] ) {
+			unset( $result['has_more'] );
 		}
 
-		$page     = max( 1, absint( $args['page'] ?? 1 ) );
-		$seen     = $this->result_identity_map( $items, $id_field );
-		$attempts = 0;
-		$count    = count( $items );
-		while ( $count < $per_page && $attempts < 4 ) {
-			++$attempts;
-			++$page;
-			$query_args             = $args;
-			$query_args['page']     = $page;
-			$query_args['per_page'] = $per_page;
-			$next                   = $search( $query_args );
-			$raw                    = (array) ( $next['items'] ?? array() );
-			if ( array() === $raw ) {
-				break;
+		// Only a genuine first-window miss can use a non-indexed result.
+		if ( ! $chunks && array() === $rows && 1 === $result['page']
+			&& ( '' !== trim( (string) ( $args['query'] ?? '' ) ) || absint( $args['max_word_count'] ?? 0 ) > 0 ) ) {
+			$live = $this->degraded_live_items( $args );
+			if ( array() !== $live ) {
+				$result['items']           = $live;
+				$result['degraded']        = true;
+				$result['degraded_reason'] = $repo->summary_is_empty() ? 'index_empty' : 'index_no_match';
 			}
+		}
 
-			foreach ( $filter( $raw ) as $item ) {
-				$identity = $this->result_identity( $item, $id_field );
-				if ( '' === $identity || isset( $seen[ $identity ] ) ) {
-					continue;
-				}
+		return $this->filtered_result_metadata( $result, $result['items'] );
+	}
 
-				$seen[ $identity ] = true;
-				$items[]           = $item;
-				++$count;
-				if ( $count >= $per_page ) {
-					break 2;
-				}
+	/**
+	 * Only signal a confirmed readable match. Never distinguish a hidden
+	 * tail from an exhausted result set, even when the scan budget runs out.
+	 *
+	 * @param array<string, mixed>      $args   Search filters and paging.
+	 * @param bool                      $chunks Search sections rather than posts.
+	 * @param array<string, mixed>|null $extra  First candidate beyond the page.
+	 */
+	private function has_readable_continuation( array $args, bool $chunks, ?array $extra ): ?bool {
+		if ( null === $extra ) {
+			return $this->can_view_global_index_summary() ? false : null;
+		}
+		if ( $this->can_read_post( (int) $extra[ $chunks ? 'post_id' : 'id' ] ) ) {
+			return true;
+		}
+
+		$repo         = $this->repo();
+		$args['page'] = max( 1, absint( $args['page'] ?? 1 ) );
+		for ( $attempt = 0; $attempt < 4; ++$attempt ) {
+			++$args['page'];
+			$next  = $chunks ? $repo->search_chunks( $args ) : $repo->search_items( $args );
+			$items = $chunks ? $this->filter_readable_chunks( $next['items'] ) : $this->filter_readable_items( $next['items'] );
+			if ( array() !== $items ) {
+				return true;
 			}
-
-			if ( count( $raw ) < $per_page ) {
+			if ( ! $next['has_more'] ) {
 				break;
 			}
 		}
 
-		return array_slice( $items, 0, $per_page );
-	}
-
-	/**
-	 * Build a set of stable result identities.
-	 *
-	 * @param list<array<string,mixed>> $items    Items.
-	 * @param string                    $id_field ID field.
-	 * @return array<string, bool>
-	 */
-	private function result_identity_map( array $items, string $id_field ): array {
-		$seen = array();
-		foreach ( $items as $item ) {
-			$identity = $this->result_identity( $item, $id_field );
-			if ( '' !== $identity ) {
-				$seen[ $identity ] = true;
-			}
-		}
-
-		return $seen;
-	}
-
-	/**
-	 * Return a stable identity for one result row.
-	 *
-	 * @param array<string, mixed> $item     Result item.
-	 * @param string               $id_field Preferred ID field.
-	 */
-	private function result_identity( array $item, string $id_field ): string {
-		if ( isset( $item[ $id_field ] ) && is_scalar( $item[ $id_field ] ) ) {
-			return (string) $item[ $id_field ];
-		}
-
-		$post_id = (int) ( $item['post_id'] ?? $item['id'] ?? 0 );
-		return $post_id > 0 ? (string) $post_id : '';
+		return null;
 	}
 
 	/**
@@ -2339,7 +1649,7 @@ final class IntelligenceIndexAbilities extends AbstractAbilityService {
 		$result['total']              = count( $items );
 		$result['visible_total']      = count( $items );
 		$result['filtered_by_access'] = ! $this->can_view_global_index_summary();
-		$result['total_is_estimated'] = ! $this->can_view_global_index_summary();
+		$result['total_is_estimated'] = $result['filtered_by_access'];
 		$result['index']              = $this->index_summary_for_items( $items );
 
 		return $result;

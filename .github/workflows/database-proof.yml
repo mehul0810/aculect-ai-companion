@@ -63,13 +63,15 @@ jobs:
         env:
           ACULECT_CI_DB_PORT: ${{ job.services.database.ports['3306'] }}
         run: |
-          php -r '
+          php <<'PHP'
+          <?php
           $db = new mysqli(getenv("ACULECT_CI_DB_HOST"), getenv("ACULECT_CI_DB_USER"), getenv("ACULECT_CI_DB_PASSWORD"), "", (int) getenv("ACULECT_CI_DB_PORT"));
           foreach (["aculect_claims_proof", "aculect_oauth_proof"] as $name) {
             if (!$db->query("CREATE DATABASE " . $name . " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")) {
               throw new RuntimeException("Could not create isolated proof database.");
             }
-          }'
+          }
+          PHP
       - name: Prove competing execution workers
         if: inputs.claims
         env:

@@ -9,6 +9,18 @@
  * @package Aculect\AICompanion
  */
 
+if ( 'isolated' === ( $args[0] ?? '' ) ) {
+	if ( 'local' !== wp_get_environment_type() || ! in_array( wp_parse_url( home_url(), PHP_URL_HOST ), array( 'localhost', '127.0.0.1', '::1', '[::1]' ), true ) ) {
+		WP_CLI::error( 'This proof requires a local loopback fixture.' );
+	}
+	if ( isset( $args[1] ) && get_bloginfo( 'version' ) !== $args[1] ) {
+		WP_CLI::error( 'Unexpected WordPress version.' );
+	}
+	if ( ! function_exists( 'wp_get_abilities' ) ) {
+		WP_CLI::error( 'Missing native Abilities API on supported core.' );
+	}
+}
+
 if ( ! function_exists( 'wp_get_abilities' ) ) {
 	WP_CLI::log( 'SKIP: WordPress Abilities API is unavailable in this core version.' );
 	exit( 0 );
@@ -75,6 +87,13 @@ foreach ( $expected as $name ) {
 $source  = new \Aculect\AICompanion\Connectors\MCP\WordPressAbilitySource();
 $policy  = new \Aculect\AICompanion\Connectors\MCP\WordPressAbilitiesPolicy();
 $managed = array_column( $policy->public_definitions(), 'id' );
+if ( '7.2' === get_bloginfo( 'version' ) ) {
+	foreach ( array( 'core/get-site-info', 'core/get-environment-info', 'core/settings-get', 'core/users-query', 'core/content-query' ) as $id ) {
+		if ( ! isset( $by_name[ $id ] ) ) {
+			WP_CLI::error( 'Missing expected WordPress 7.2 control: ' . $id );
+		}
+	}
+}
 foreach ( array( 'core/get-site-info', 'core/get-environment-info' ) as $core_id ) {
 	if ( ! isset( $by_name[ $core_id ] ) ) {
 		continue; // Native baseline varies across supported WordPress versions.
@@ -104,23 +123,33 @@ foreach ( array( 'core/settings-get', 'core/users-query', 'core/content-query' )
 	}
 }
 
-if ( '7.2' === get_bloginfo( 'version' ) ) {
-	foreach ( array( 'core/get-site-info', 'core/get-environment-info', 'core/get-user-info' ) as $core_id ) {
-		if ( ! isset( $by_name[ $core_id ] ) || ! $policy->is_allowed( $core_id ) ) {
-			WP_CLI::error( 'Missing WordPress 7.2 legacy Core default: ' . $core_id );
+if ( 'isolated' === ( $args[0] ?? '' ) && '7.2' === get_bloginfo( 'version' ) ) {
+	$bridge = new \Aculect\AICompanion\Connectors\MCP\WordPressAbilitiesBridge();
+	$ids    = array();
+	for ( $page = 1; $page <= 10; $page++ ) {
+		$result = $bridge->discover( array( 'page' => $page, 'per_page' => 100 ) );
+		if ( ! isset( $result['total'], $result['items'] ) || ! is_array( $result['items'] ) ) {
+			WP_CLI::error( 'Native ability discovery failed.' );
+		}
+		$ids = array_merge( $ids, array_column( $result['items'], 'id' ) );
+		if ( count( $ids ) >= $result['total'] ) {
+			break;
 		}
 	}
-	foreach ( array( 'core/settings-get', 'core/users-query', 'core/content-query' ) as $core_id ) {
-		if ( ! isset( $by_name[ $core_id ] ) ) {
-			WP_CLI::error( 'Missing native WordPress 7.2 registration for the default-exposure check: ' . $core_id );
+	if ( count( $ids ) !== $result['total'] || count( array_unique( $ids ) ) !== count( $ids ) ) {
+		WP_CLI::error( 'Incomplete or duplicate discovery pages.' );
+	}
+	foreach ( array( 'core/get-site-info', 'core/get-environment-info' ) as $id ) {
+		if ( ! in_array( $id, $ids, true ) ) {
+			WP_CLI::error( 'Missing discovery control: ' . $id );
 		}
 	}
-	$editor = new \Aculect\AICompanion\Connectors\MCP\EditorContentPolicy();
-	$spacer = '<!-- wp:spacer {"height":"24px"} --><div style="height:24px" aria-hidden="true" class="wp-block-spacer"></div><!-- /wp:spacer -->';
-	$extra  = str_replace( 'class="wp-block-spacer"', 'class="wp-block-spacer" proof-unknown="discarded"', $spacer );
-	if ( ! $editor->valid( $spacer, true ) || $editor->valid( $extra, true ) ) {
-		WP_CLI::error( 'Navigation spacer compatibility must allow attribute ordering only.' );
+	foreach ( array( 'core/settings-get', 'core/users-query', 'core/content-query' ) as $id ) {
+		if ( in_array( $id, $ids, true ) || ! isset( $bridge->get_info( array( 'id' => $id ) )['error'] ) ) {
+			WP_CLI::error( 'Unexpected ability discovery or metadata: ' . $id );
+		}
 	}
+	WP_CLI::success( 'Checked all default discovery pages, two Core controls and three exclusions.' );
 }
 
 WP_CLI::success( sprintf( 'Validated %d Aculect WordPress Abilities and native Core defaults.', count( $expected ) ) );

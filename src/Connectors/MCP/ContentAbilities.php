@@ -135,7 +135,7 @@ final class ContentAbilities extends AbstractAbilityService {
 			return $this->error( 'invalid_status', 'Content cannot be created directly in the trash.' );
 		}
 
-		if ( in_array( $status, array( 'future', 'publish' ), true ) && ! current_user_can( $post_type_object->cap->publish_posts ) ) {
+		if ( in_array( $status, array( 'future', 'publish', 'private' ), true ) && ! current_user_can( $post_type_object->cap->publish_posts ) ) {
 			return $this->error( 'forbidden', 'You do not have permission to publish this post type.' );
 		}
 
@@ -357,7 +357,7 @@ final class ContentAbilities extends AbstractAbilityService {
 				return $item;
 			}
 
-			if ( in_array( $status, array( 'future', 'publish' ), true ) && ! current_user_can( $post_type_object->cap->publish_posts ) ) {
+			if ( ( in_array( $status, array( 'future', 'publish' ), true ) || ( 'private' === $status && $status !== $post->post_status ) ) && ! current_user_can( $post_type_object->cap->publish_posts ) ) {
 				return $this->error( 'forbidden', 'You do not have permission to publish this post type.' );
 			}
 			$requested_status      = $status;

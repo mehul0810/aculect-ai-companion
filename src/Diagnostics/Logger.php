@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Aculect\AICompanion\Diagnostics;
 
+use Aculect\AICompanion\Database\RetentionSchedule;
 use WP_REST_Request;
 
 /**
@@ -12,7 +13,7 @@ use WP_REST_Request;
 final class Logger {
 
 	private const OPTION_LAST_PRUNED_AT = 'aculect_ai_companion_log_last_pruned_at';
-	private const PRUNE_INTERVAL        = 3600;
+	private const OPTION_PRUNE_ATTEMPT  = 'aculect_ai_companion_log_prune_attempt_at';
 
 	private LogSinkInterface $sink;
 	private LogSanitizer $sanitizer;
@@ -123,15 +124,22 @@ final class Logger {
 	}
 
 	/**
-	 * Prune logs at most hourly during active logging.
+	 * Run one due cleanup batch without treating an unfinished sweep as successful.
 	 */
 	private function maybe_prune(): void {
-		$last_pruned_at = absint( get_option( self::OPTION_LAST_PRUNED_AT, 0 ) );
-		if ( time() - $last_pruned_at < self::PRUNE_INTERVAL ) {
-			return;
-		}
-
-		$this->sink->prune( LogSettings::retention_days() );
-		update_option( self::OPTION_LAST_PRUNED_AT, time(), false );
+		RetentionSchedule::run(
+			self::OPTION_LAST_PRUNED_AT,
+			self::OPTION_PRUNE_ATTEMPT,
+			function (): bool {
+				$days = LogSettings::retention_days();
+				if ( ! $this->sink instanceof LogRepository ) {
+					// Custom sinks retain their original integer-only contract.
+					$this->sink->prune( $days );
+					return true;
+				}
+				$result = $this->sink->prune_batch( $days );
+				return false !== $result && $result['complete'];
+			}
+		);
 	}
 }

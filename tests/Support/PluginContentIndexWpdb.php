@@ -12,6 +12,8 @@ use Aculect\AICompanion\Intelligence\Database\Installer;
 final class PluginContentIndexWpdb {
 
 	public string $prefix = 'wp_';
+	public string $last_error = '';
+	public bool $fail_discovery = false;
 	/** @var array<int, array<string, mixed>> */
 	public array $content_rows = array();
 	/** @var array<int, array<int, array<string, mixed>>> */
@@ -169,6 +171,10 @@ final class PluginContentIndexWpdb {
 	/** @return list<int> */
 	public function get_col( string $query ): array {
 		unset( $query );
+		$this->last_error = $this->fail_discovery ? 'Synthetic discovery failure' : '';
+		if ( $this->fail_discovery ) {
+			return array();
+		}
 		$rows = array_values(
 			array_filter(
 				$this->content_rows,
@@ -183,6 +189,7 @@ final class PluginContentIndexWpdb {
 			)
 		);
 
-		return array_map( static fn ( array $row ): int => (int) $row['object_id'], $rows );
+		$limit = (int) ( $this->last_prepare_args[1] ?? count( $rows ) );
+		return array_map( static fn ( array $row ): int => (int) $row['object_id'], array_slice( $rows, 0, $limit ) );
 	}
 }

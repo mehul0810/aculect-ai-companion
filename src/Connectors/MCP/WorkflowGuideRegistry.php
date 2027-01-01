@@ -96,7 +96,7 @@ final class WorkflowGuideRegistry {
 				'required_operations'     => array( 'workflows.prepare_post', 'workflows.create_draft' ),
 				'optional_operations'     => array( 'workflows.update_rankmath_seo', 'intelligence_index.search_items', 'intelligence_index.internal_links', 'media.list' ),
 				'steps'                   => array(
-					'Call intelligence_content_get_context, then workflow_guides_get when a compact procedure is needed.',
+					'Call intelligence_content_get_context and use the current guide for the procedure.',
 					'Call content_workflow_prepare_post with the brief, audience, SEO intent, target post type, and desired word count.',
 					'Generate serialized WordPress block markup using registered semantic blocks; never use core/html.',
 					'Validate block content before writing, then call content_workflow_create_draft with draft status.',

@@ -34,7 +34,7 @@ const rules = [
 		checks: [ 'oauth' ],
 	},
 	{
-		test: /^tests\/Integration\/WordPressAbilities\//i,
+		test: /^tests\/Integration\/(?:WordPressAbilities|Navigation)\//i,
 		checks: [ 'wordpress' ],
 	},
 	{
@@ -61,7 +61,7 @@ function pathChecks( path ) {
 		return new Set();
 	}
 
-	// Documentation still receives the quality job's always-on metadata/secrets
+	// Documentation still receives the always-on metadata/secrets
 	// scan, but never starts a separate Semgrep or integration matrix.
 	const selected = new Set();
 	if (
@@ -92,6 +92,12 @@ function pathChecks( path ) {
 				rule.production?.forEach( ( name ) => selected.add( name ) );
 			}
 		}
+	}
+	if ( /^src\/.*\.php$/i.test( path ) || path === 'uninstall.php' ) {
+		selected.add( 'security' );
+	}
+	if ( /^(?:src|assets|widgets)\/.*\.[cm]?jsx?$/i.test( path ) ) {
+		selected.add( 'codeql' );
 	}
 	return known ? selected : full();
 }

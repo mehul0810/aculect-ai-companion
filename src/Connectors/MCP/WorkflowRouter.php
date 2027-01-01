@@ -38,6 +38,9 @@ final class WorkflowRouter {
 		$guide        = '' === $route['guide_id']
 			? array()
 			: ( new WorkflowGuideRegistry() )->get_guide( array( 'id' => $route['guide_id'] ) );
+		if ( ( $guide['id'] ?? null ) === $route['guide_id'] && ! empty( $guide['steps'] ) ) {
+			$route['sequence'] = array_values( array_diff( $route['sequence'], array( 'workflow_guides_get' ) ) );
+		}
 
 		return array(
 			'status'                => 'ready',
@@ -67,7 +70,7 @@ final class WorkflowRouter {
 			),
 			'next_actions'          => array(
 				'Call workflow_session_start when the task will span multiple tools or may need to resume.',
-				'Call the next_tool with next_tool_arguments, then follow recommended_sequence using only available operations.',
+				'Start recommended_sequence with next_tool and next_tool_arguments. Use only available operations.',
 				'When an operation is blocked, inspect blocked_operations before assuming WordPress data is unavailable.',
 			),
 		);
@@ -193,7 +196,7 @@ final class WorkflowRouter {
 			'internal_links' => array(
 				'guide_id'   => '',
 				'next_tool'  => $registry->tool_name( 'content_internal_link.policy' ),
-				'sequence'   => array( 'intelligence_content_get_context', 'content_internal_link_policy', 'content_audit_internal_links', 'content_find_internal_links', 'content_internal_link_suggestions_create', 'content_internal_link_suggestion_review', 'content_internal_link_suggestion_apply' ),
+				'sequence'   => array( 'content_internal_link_policy', 'intelligence_content_get_context', 'content_audit_internal_links', 'content_find_internal_links', 'content_internal_link_suggestions_create', 'content_internal_link_suggestion_review', 'content_internal_link_suggestion_apply' ),
 				'operations' => array( 'intelligence_index.internal_link_policy', 'intelligence_index.internal_link_audit', 'intelligence_index.internal_links', 'intelligence_index.internal_link_suggestions_create', 'intelligence_index.internal_link_suggestion_review', 'intelligence_index.internal_link_suggestion_apply' ),
 				'risk_level' => 'read_only',
 				'confidence' => 'high',

@@ -178,7 +178,7 @@ The installable ZIP includes built assets and production PHP dependencies. For s
 = 0.9.0 =
 
 * Restricted existing internal-link target IDs to currently authorized content.
-* Corrected media ID matching and featured-image detection on empty posts. Media audits can continue into older attachment windows.
+* Corrected media ID matching and featured-image detection on empty posts. Unmatched media now shows as unverified when the content scan is disabled or incomplete. Media audits can continue into older attachment windows.
 * Restored discovery of existing WordPress 7.2 Core site and environment abilities while preserving WordPress permission checks and keeping new Core abilities off by default.
 * Preserved existing navigation spacer markup when WordPress 7.2 changes only the order of its HTML attributes.
 * Added confirmed editing of existing navigation links and submenus across classic, hybrid and block theme sources, with state checks and recovery revisions for block edits. Dynamic/custom navigation, inline template navigation and menu/item creation remain unsupported by the item tools.

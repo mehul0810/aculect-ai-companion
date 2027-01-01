@@ -52,7 +52,7 @@ jobs:
           composer test:unit
 
   wordpress:
-    name: WordPress ${{ matrix.wordpress }} Abilities contract
+    name: WordPress ${{ matrix.wordpress }} compatibility
     if: inputs.wordpress
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -60,6 +60,10 @@ jobs:
       fail-fast: false
       matrix:
         wordpress:
+          - "6.5"
+          - "6.6"
+          - "6.7"
+          - "6.8"
           - "6.9"
           - "7.0"
           - "7.1"
@@ -129,7 +133,11 @@ jobs:
       - name: Activate plugin
         run: wp-env run cli wp plugin activate aculect-ai-companion
 
+      - name: Check native media parsing and settings fallback
+        run: wp-env run cli wp --user=1 eval-file wp-content/plugins/aculect-ai-companion/tests/Integration/WordPressAbilities/compatibility.php
+
       - name: Run native Abilities contract
+        if: matrix.wordpress == '6.9' || startsWith(matrix.wordpress, '7.')
         run: composer test:integration
 
       - name: Run native navigation parsing contract

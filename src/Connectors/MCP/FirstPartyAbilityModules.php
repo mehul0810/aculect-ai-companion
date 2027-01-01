@@ -743,12 +743,12 @@ final class FirstPartyAbilityModules {
 						),
 						'status_filter'      => array(
 							'type'        => 'string',
-							'enum'        => array( 'all', 'unused', 'missing_alt', 'attached', 'unattached', 'used' ),
+							'enum'        => array( 'all', 'unused', 'unverified', 'missing_alt', 'attached', 'unattached', 'used' ),
 							'description' => 'Return all audited media or only a focused subset.',
 						),
 						'content_scan_limit' => array(
 							'type'        => 'integer',
-							'description' => 'Maximum readable content posts to scan for likely usage. Defaults to 100 and is capped at 250.',
+							'description' => 'Maximum candidate content posts to scan for likely usage. Defaults to 100 and is capped at 250.',
 						),
 					)
 				),

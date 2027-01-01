@@ -19,18 +19,30 @@ final class MediaAuditUsage {
 	public static function matches( \WP_Post $post, array $attachments, array $urls_to_ids ): array {
 		$matches = array();
 		$content = (string) $post->post_content;
-		if ( preg_match_all( '/(?<![0-9])wp-image-(\d+)(?![0-9])/', $content, $class_ids ) ) {
-			foreach ( array_unique( array_map( 'absint', $class_ids[1] ) ) as $attachment_id ) {
-				if ( isset( $attachments[ $attachment_id ] ) ) {
-					$matches[ $attachment_id ][] = 'wp_image_class';
-				}
+		foreach ( self::image_ids( $content ) as $id ) {
+			if ( isset( $attachments[ $id ] ) ) {
+				$matches[ $id ][] = 'wp_image_class';
 			}
 		}
 
-		if ( preg_match_all( '/"id"\s*:\s*(\d+)\b/', $content, $block_ids ) ) {
-			foreach ( array_unique( array_map( 'absint', $block_ids[1] ) ) as $attachment_id ) {
-				if ( isset( $attachments[ $attachment_id ] ) ) {
-					$matches[ $attachment_id ][] = 'block_attribute_id';
+		// An arbitrary JSON "id" may identify a post, menu or other unrelated entity.
+		$blocks = str_contains( $content, '<!-- wp:' ) ? parse_blocks( $content ) : array();
+		while ( $blocks ) {
+			$block = array_pop( $blocks );
+			foreach ( $block['innerBlocks'] ?? array() as $child ) {
+				$blocks[] = $child;
+			}
+			$key = match ( $block['blockName'] ?? '' ) {
+				'core/image', 'core/audio', 'core/video', 'core/file', 'core/cover' => 'id',
+				'core/media-text' => 'mediaId',
+				'core/gallery' => 'ids',
+				default => null,
+			};
+			if ( null !== $key ) {
+				foreach ( (array) ( $block['attrs'][ $key ] ?? array() ) as $id ) {
+					if ( ( is_int( $id ) || ( is_string( $id ) && preg_match( '/^[0-9]+$/D', $id ) ) ) && isset( $attachments[ (int) $id ] ) ) {
+						$matches[ (int) $id ][] = 'block_attribute_id';
+					}
 				}
 			}
 		}
@@ -58,5 +70,28 @@ final class MediaAuditUsage {
 		}
 
 		return $matches;
+	}
+
+	/**
+	 * Match class tokens on image tags, including legacy editor markup.
+	 *
+	 * @param string $content Post body.
+	 * @return list<int>
+	 */
+	private static function image_ids( string $content ): array {
+		if ( ! str_contains( $content, 'wp-image-' ) ) {
+			return array();
+		}
+		$classes = array();
+		if ( class_exists( '\WP_HTML_Tag_Processor' ) ) {
+			$html = new \WP_HTML_Tag_Processor( $content );
+			while ( $html->next_tag( array( 'tag_name' => 'IMG' ) ) ) {
+				$classes[] = (string) $html->get_attribute( 'class' );
+			}
+		} elseif ( preg_match_all( '~<img\b[^>]*?\sclass\s*=\s*(["\'])(.*?)\1~is', $content, $tags ) ) {
+			$classes = $tags[2];
+		}
+		preg_match_all( '/(?:^|\s)wp-image-(\d+)(?=\s|$)/', implode( ' ', $classes ), $ids );
+		return array_map( 'absint', $ids[1] );
 	}
 }

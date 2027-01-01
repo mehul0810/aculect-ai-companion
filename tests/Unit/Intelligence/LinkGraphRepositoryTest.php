@@ -45,6 +45,20 @@ final class LinkGraphRepositoryTest extends TestCase {
 				$this->db->exec( "CREATE TABLE $links (id INTEGER PRIMARY KEY, source_id INTEGER, target_id INTEGER, anchor_text TEXT)" );
 			}
 
+			/** Seed a large graph in SQLite without building a PHP array of all rows. */
+			public function seed_graph(): void {
+				$this->db->exec(
+					'WITH RECURSIVE ids(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM ids WHERE id < 100000)
+					INSERT INTO graph_test_aculect_ai_content_index (object_id) SELECT id FROM ids'
+				);
+				$this->db->exec(
+					'INSERT INTO graph_test_aculect_ai_link_graph (source_id, target_id)
+					SELECT object_id, (object_id % 50) + 1 FROM graph_test_aculect_ai_content_index'
+				);
+				$this->db->exec( 'CREATE INDEX by_target ON graph_test_aculect_ai_link_graph (target_id)' );
+				$this->db->exec( 'CREATE INDEX by_source ON graph_test_aculect_ai_link_graph (source_id)' );
+			}
+
 			public function prepare( string $sql, mixed ...$args ): string {
 				$this->prepared[] = array(
 					'sql'  => $sql,
@@ -205,6 +219,17 @@ final class LinkGraphRepositoryTest extends TestCase {
 		self::assertSame( 1, $args[103] );
 		self::assertSame( 50, $args[152] );
 		self::assertNotContains( 51, $args );
+	}
+
+	public function test_large_graph_stats_use_one_bounded_query(): void {
+		$this->wpdb->seed_graph();
+		$result = ( new LinkGraphRepository() )->internal_link_stats( range( 1, 75 ) );
+		self::assertCount( 1, $this->wpdb->prepared );
+		self::assertCount( 50, $result );
+		foreach ( $result as $counts ) {
+			self::assertSame( 2000, $counts['inbound_internal_links'] );
+			self::assertSame( 1, $counts['outbound_internal_links'] );
+		}
 	}
 
 	public function test_empty_stats_input_skips_database_query(): void {

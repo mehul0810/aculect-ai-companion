@@ -140,6 +140,7 @@ jobs:
             "mappings": {
               "wp-content/plugins/aculect-ai-companion": "${PLUGIN_DIR}",
               "wp-content/aculect-abilities-proof": "${GITHUB_WORKSPACE}/tests/Integration/WordPressAbilities",
+              "wp-content/aculect-approval-proof": "${GITHUB_WORKSPACE}/tests/Integration/Approvals",
               "wp-content/aculect-memory-proofs": "${GITHUB_WORKSPACE}/tests/Integration/Memory"
             }
           }
@@ -161,6 +162,10 @@ jobs:
           wp-env run cli wp plugin check aculect-ai-companion --format=json --ignore-warnings --exclude-files=.wp-env.json --slug=aculect-ai-companion --require=./wp-content/plugins/plugin-check/cli.php
       - name: Check native Abilities on the installed ZIP and final WordPress 7.2
         run: wp-env run cli wp eval-file wp-content/aculect-abilities-proof/contract.php isolated 7.2
+      - name: Verify approval, replay, refusal, stale edits and text fallback on the installed ZIP
+        env:
+          EXPECTED_SHA256: ${{ inputs.package-sha256 }}
+        run: wp-env run cli wp --user=admin eval-file wp-content/aculect-approval-proof/contract.php disposable-loopback "$EXPECTED_SHA256"
       - name: Prove memory rollback, migration and sync on the installed ZIP
         run: wp-env run cli wp --user=admin eval-file wp-content/aculect-memory-proofs/wp-memory-proof.php aculect-disposable-memory-proof --use-include
       - name: Install Chromium for packaged admin proof

@@ -128,7 +128,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		$per_page           = max( 1, min( self::MEDIA_AUDIT_MAX_PER_PAGE, absint( $args['per_page'] ?? 20 ) ) );
 		$content_scan_limit = max( 0, min( self::MEDIA_AUDIT_MAX_CONTENT_SCAN_LIMIT, absint( $args['content_scan_limit'] ?? 100 ) ) );
 		$status_filter      = sanitize_key( (string) ( $args['status_filter'] ?? 'all' ) );
-		$allowed_filters    = array( 'all', 'unused', 'missing_alt', 'attached', 'unattached', 'used' );
+		$allowed_filters    = array( 'all', 'unused', 'unverified', 'missing_alt', 'attached', 'unattached', 'used' );
 		if ( ! in_array( $status_filter, $allowed_filters, true ) ) {
 			$status_filter = 'all';
 		}
@@ -136,7 +136,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		$attachment_window = $this->readable_editable_attachment_window( $args );
 		$attachments       = $attachment_window['items'];
 		$total             = count( $attachments );
-		$usage             = $content_scan_limit > 0 ? $this->attachment_usage_map( $attachments, $content_scan_limit ) : array();
+		$usage             = MediaUsageScanner::scan( $attachments, $content_scan_limit, self::DEFAULT_POST_STATUSES );
 		$items             = array();
 		$summary           = array(
 			'total_scanned'    => $total,
@@ -144,31 +144,43 @@ final class MediaAbilities extends AbstractAbilityService {
 			'unattached'       => 0,
 			'used'             => 0,
 			'likely_unused'    => 0,
+			'unverified'       => 0,
 			'missing_alt'      => 0,
 			'with_caption'     => 0,
 			'with_description' => 0,
 		);
 
+		$matched = 0;
+		$offset  = ( $page - 1 ) * $per_page;
 		foreach ( $attachments as $attachment ) {
-			$item = $this->media_audit_item( $attachment, $usage[ $attachment->ID ] ?? array() );
+			$item = $this->media_audit_item( $attachment, $usage['matches'][ $attachment->ID ] ?? array(), 'complete' === $usage['status'] );
 			$this->increment_media_summary( $summary, $item );
 			if ( ! $this->media_item_matches_filter( $item, $status_filter ) ) {
 				continue;
 			}
 
-			$items[] = $item;
+			// Filtering and totals need only flags. Resolve presentation data for this page.
+			if ( $matched++ >= $offset && count( $items ) < $per_page ) {
+				$items[] = $item + array(
+					'title'      => get_the_title( $attachment ),
+					'source_url' => wp_get_attachment_url( $attachment->ID ),
+					'parent'     => $this->attachment_parent_summary( (int) $attachment->post_parent ),
+					'dimensions' => $this->attachment_dimensions( (int) $attachment->ID ),
+				);
+			}
 		}
 
 		return array(
-			'items'        => array_slice( $items, ( $page - 1 ) * $per_page, $per_page ),
-			'total'        => count( $items ),
+			'items'        => $items,
+			'total'        => $matched,
 			'page'         => $page,
 			'per_page'     => $per_page,
 			'summary'      => $summary,
 			'bounds'       => array(
 				'attachments_considered' => $total,
 				'content_scan_limit'     => $content_scan_limit,
-				'content_scan_truncated' => ( $usage['__scanned_posts'] ?? 0 ) >= $content_scan_limit && $content_scan_limit > 0,
+				'content_scan_truncated' => 'partial' === $usage['status'],
+				'content_scan_status'    => $usage['status'],
 				'window_limit'           => MediaAuditWindow::MAX_SIZE,
 				'before_id'              => $attachment_window['before_id'],
 				'newest_id'              => $attachment_window['newest_id'],
@@ -742,99 +754,25 @@ final class MediaAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Return compact content usage for each attachment ID.
-	 *
-	 * @param array $attachments Attachment posts.
-	 * @param int   $limit       Maximum content posts to scan.
-	 * @phpstan-param list<\WP_Post> $attachments
-	 * @return array<int|string, mixed>
-	 */
-	private function attachment_usage_map( array $attachments, int $limit ): array {
-		$scanned_posts = 0;
-		$map           = array();
-		if ( array() === $attachments || $limit <= 0 || ! function_exists( 'get_posts' ) ) {
-			return array( '__scanned_posts' => 0 );
-		}
-
-		$attachments_by_id = array();
-		$urls_to_ids       = array();
-		foreach ( $attachments as $attachment ) {
-			$attachment_id                       = (int) $attachment->ID;
-			$url                                 = (string) wp_get_attachment_url( $attachment_id );
-			$attachments_by_id[ $attachment_id ] = array( 'url' => $url );
-			if ( '' !== $url ) {
-				$urls_to_ids[ $url ][] = $attachment_id;
-			}
-		}
-
-		$posts = get_posts(
-			array(
-				'post_type'              => 'any',
-				'post_status'            => self::DEFAULT_POST_STATUSES,
-				'posts_per_page'         => $limit,
-				'perm'                   => 'readable',
-				'orderby'                => 'modified',
-				'order'                  => 'DESC',
-				'no_found_rows'          => true,
-				'update_post_meta_cache' => true,
-				'update_post_term_cache' => false,
-			)
-		);
-
-		foreach ( $posts as $post ) {
-			if ( ! $post instanceof \WP_Post || 'attachment' === $post->post_type || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
-				continue;
-			}
-
-			++$scanned_posts;
-			$post_matches = MediaAuditUsage::matches( $post, $attachments_by_id, $urls_to_ids );
-			foreach ( $post_matches as $attachment_id => $matches ) {
-				$map[ $attachment_id ] = array_merge(
-					$map[ $attachment_id ] ?? array(),
-					array(
-						array(
-							'post_id'  => (int) $post->ID,
-							'title'    => get_the_title( $post ),
-							'type'     => $post->post_type,
-							'status'   => $post->post_status,
-							'link'     => get_permalink( $post ),
-							'evidence' => $matches,
-						),
-					)
-				);
-			}
-		}
-
-		$map['__scanned_posts'] = $scanned_posts;
-
-		return $map;
-	}
-
-	/**
 	 * Build one media audit item.
 	 *
 	 * @param \WP_Post $attachment    Attachment post.
 	 * @param array    $content_usage Content references.
-	 * @phpstan-param list<array<string,mixed>> $content_usage
+	 * @param bool     $complete Whether the query exhausted the eligible sample.
+	 * @phpstan-param array{count?:int,references?:list<array<string,mixed>>} $content_usage
 	 * @return array<string, mixed>
 	 */
-	private function media_audit_item( \WP_Post $attachment, array $content_usage ): array {
+	private function media_audit_item( \WP_Post $attachment, array $content_usage, bool $complete ): array {
 		$attachment_id = (int) $attachment->ID;
 		$alt_text      = trim( (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) );
 		$caption       = trim( wp_strip_all_tags( (string) $attachment->post_excerpt ) );
 		$description   = trim( wp_strip_all_tags( (string) $attachment->post_content ) );
-		$dimensions    = $this->attachment_dimensions( $attachment_id );
-		$parent        = $this->attachment_parent_summary( (int) $attachment->post_parent );
 		$used          = (int) $attachment->post_parent > 0 || array() !== $content_usage;
 
 		return array(
 			'id'              => $attachment_id,
-			'title'           => get_the_title( $attachment ),
 			'status'          => $attachment->post_status,
 			'mime_type'       => $attachment->post_mime_type,
-			'source_url'      => wp_get_attachment_url( $attachment_id ),
-			'parent'          => $parent,
-			'dimensions'      => $dimensions,
 			'has_alt_text'    => '' !== $alt_text,
 			'has_caption'     => '' !== $caption,
 			'has_description' => '' !== $description,
@@ -842,9 +780,10 @@ final class MediaAbilities extends AbstractAbilityService {
 			'usage'           => array(
 				'attached'           => (int) $attachment->post_parent > 0,
 				'likely_used'        => $used,
-				'likely_unused'      => ! $used,
-				'content_matches'    => count( $content_usage ),
-				'content_references' => array_slice( $content_usage, 0, 5 ),
+				'likely_unused'      => ! $used && $complete,
+				'unverified'         => ! $used && ! $complete,
+				'content_matches'    => $content_usage['count'] ?? 0,
+				'content_references' => $content_usage['references'] ?? array(),
 			),
 		);
 	}
@@ -921,6 +860,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		$summary['attached']         += ! empty( $usage['attached'] ) ? 1 : 0;
 		$summary['unattached']       += empty( $usage['attached'] ) ? 1 : 0;
 		$summary['used']             += ! empty( $usage['likely_used'] ) ? 1 : 0;
+		$summary['unverified']       += ! empty( $usage['unverified'] ) ? 1 : 0;
 		$summary['likely_unused']    += ! empty( $usage['likely_unused'] ) ? 1 : 0;
 		$summary['missing_alt']      += empty( $item['has_alt_text'] ) ? 1 : 0;
 		$summary['with_caption']     += ! empty( $item['has_caption'] ) ? 1 : 0;
@@ -937,6 +877,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		$usage = is_array( $item['usage'] ?? null ) ? $item['usage'] : array();
 
 		return match ( $filter ) {
+			'unverified' => ! empty( $usage['unverified'] ),
 			'unused' => ! empty( $usage['likely_unused'] ),
 			'missing_alt' => empty( $item['has_alt_text'] ),
 			'attached' => ! empty( $usage['attached'] ),

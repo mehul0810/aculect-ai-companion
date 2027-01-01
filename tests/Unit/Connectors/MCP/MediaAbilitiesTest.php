@@ -107,7 +107,63 @@ final class MediaAbilitiesTest extends TestCase {
 		);
 
 		self::assertSame( array( 201 ), array_column( $missing['items'], 'id' ) );
-		self::assertSame( array( 202, 201 ), array_column( $unused['items'], 'id' ) );
+		self::assertSame( array(), $unused['items'] );
+		self::assertSame( 2, $unused['summary']['unverified'] );
+		self::assertSame( 'disabled', $unused['bounds']['content_scan_status'] );
+	}
+
+	public function test_partial_scan_does_not_imply_unused_media(): void {
+		$this->attachment( 201, 'Report', 0, 'application/pdf', '' );
+		$this->post( 40, 'post', 'publish', 'Older', 'Text' );
+		$this->post( 41, 'post', 'publish', 'Denied', '<!-- wp:file {"id":201} /-->' );
+		$GLOBALS['aculect_ai_companion_test_denied_post_ids'] = array( 41 );
+		$result = ( new MediaAbilities() )->audit_usage(
+			array(
+				'content_scan_limit' => 1,
+				'status_filter'      => 'unverified',
+			)
+		);
+		self::assertTrue( $result['bounds']['content_scan_truncated'] );
+		self::assertSame( 0, $result['summary']['likely_unused'] );
+		self::assertSame( 0, $result['items'][0]['usage']['content_matches'] );
+	}
+
+	public function test_only_media_context_counts_and_examples_are_bounded(): void {
+		$this->attachment( 201, 'Image', 0, 'image/jpeg', '' );
+		$this->attachment( 202, 'Other', 0, 'image/jpeg', '' );
+		for ( $id = 1; $id <= 8; ++$id ) {
+			$this->post( $id, 'post', 'publish', 'Example', 'wp-image-202 <img data-class="wp-image-202"><!-- wp:image {"id":202.5} /--><!-- wp:navigation-link {"id":202} /--><!-- wp:group --><!-- wp:image {"id":201} /--><!-- /wp:group -->' );
+		}
+		$result = ( new MediaAbilities() )->audit_usage( array( 'content_scan_limit' => 8 ) );
+		$items  = array_column( $result['items'], null, 'id' );
+		self::assertSame( 'complete', $result['bounds']['content_scan_status'] );
+		self::assertSame( 0, $items[202]['usage']['content_matches'] );
+		self::assertSame( 8, $items[201]['usage']['content_matches'] );
+		self::assertCount( 5, $items[201]['usage']['content_references'] );
+	}
+
+	public function test_dense_audit_preserves_totals_across_pages(): void {
+		$urls = array();
+		for ( $id = 501; $id <= 1000; ++$id ) {
+			$this->attachment( $id, 'Photo', 0, 'image/jpeg', '' );
+			$urls[] = wp_get_attachment_url( $id );
+		}
+		$content = implode( ' ', $urls );
+		for ( $id = 1; $id <= 250; ++$id ) {
+			$this->post( $id, 'post', 'publish', 'Gallery', $content );
+		}
+		$result = ( new MediaAbilities() )->audit_usage(
+			array(
+				'content_scan_limit' => 250,
+				'page'               => 25,
+			)
+		);
+		self::assertSame( 500, $result['total'] );
+		self::assertSame( 500, $result['summary']['used'] );
+		self::assertCount( 20, $result['items'] );
+		self::assertSame( 501, $result['items'][19]['id'] );
+		self::assertSame( 250, $result['items'][19]['usage']['content_matches'] );
+		self::assertCount( 5, $result['items'][19]['usage']['content_references'] );
 	}
 
 	public function test_audit_omits_inaccessible_media(): void {

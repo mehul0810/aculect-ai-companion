@@ -26,6 +26,7 @@
 - The Beta 1 testing deferral does not apply to Beta 2. Record current-package approval, replay, decline, stale-state and text-fallback evidence separately from real-host rendering and transport/OAuth proof.
 - Local OAuth and rendered/browser testing remain stopped by owner direction. Missing current-package hosted OAuth or host/browser proof is a blocker, not a passing result.
 - Cloudflare readiness requires owner-run discovery, registration, consent, token exchange, refresh and authenticated MCP calls on the intended hostname with its real protections enabled. Retain redacted stage results and edge events; header absence and successful public probes cannot pass this gate. Do not weaken security settings to obtain a pass.
+- Run the full npm audit including development dependencies during release preflight. High and critical findings block that check. The production-only audit excludes asset tooling.
 - Record dependency audit failures independently of implementation tests and package verification. No earlier CI result certifies a changed Beta 2 package.
 
 ## Deferred Development Data
@@ -34,7 +35,7 @@
 
 ## Quality Gates
 - Local preparation starts with `npm run check:release` from a clean committed checkout. Its receipt pins local checks and the production ZIP; it is preflight evidence, not a complete release decision or hosted-connector proof.
-- Browser/admin UI proof is local: run `npm run smoke:release-ui` with safe disposable-site inputs when applicable and record its artifact. Hosted CI retains WPCS, the minimum PHP 8.2 quality gate, PHP 8.3/8.4/8.5 compatibility, WordPress 6.9/7.0/7.1/7.2, security, database and exact-package OAuth gates. The 7.2 row must pass against the final WordPress 7.2 ZIP; release candidate results do not qualify.
+- Browser/admin UI proof is local: run `npm run smoke:release-ui` with safe disposable-site inputs when applicable and record its artifact. Hosted CI retains WPCS, the minimum PHP 8.2 quality gate, PHP 8.3/8.4/8.5 compatibility, WordPress 6.5–6.8 activation and settings fallback, WordPress 6.9/7.0/7.1/7.2 native Abilities, security, database and exact-package OAuth gates. The 7.2 row must pass against the final WordPress 7.2 ZIP; release candidate results do not qualify.
 - Routine PR checks are consolidated and risk-selected; full validation remains required for release integration and publication. The full gate must build one canonical artifact and pass that exact artifact to packaged proofs and publication. No tag/release/deployment is performed by local check commands or manual CI validation.
 - The 0.8.0 rejected-token cache-header exception is historical and does not apply to 0.8.1 or later. Every successful and rejected token response must include `Cache-Control: no-store` and `Pragma: no-cache`; every functional OAuth assertion remains mandatory.
 - The exact canonical ZIP must pass the packaged OAuth contract before attaching a beta asset or deploying a production package. Failed, cancelled, missing or skipped OAuth proof is not a pass. No automatic retries of the OAuth contract are permitted.

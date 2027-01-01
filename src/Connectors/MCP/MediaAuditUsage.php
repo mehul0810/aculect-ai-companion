@@ -38,6 +38,10 @@ final class MediaAuditUsage {
 		if ( preg_match_all( '#https?://[^\s"\'<>]+#i', $content, $urls ) ) {
 			foreach ( array_unique( $urls[0] ) as $url ) {
 				$url = rtrim( $url, '.,);]' );
+				// Prefer the full URL. Only literal delimiters start a suffix, keeping encoded paths intact.
+				if ( ! isset( $urls_to_ids[ $url ] ) ) {
+					$url = substr( $url, 0, strcspn( $url, '?#' ) );
+				}
 				foreach ( $urls_to_ids[ $url ] ?? array() as $attachment_id ) {
 					$matches[ $attachment_id ][] = 'source_url';
 				}

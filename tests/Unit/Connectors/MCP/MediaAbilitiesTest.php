@@ -13,6 +13,7 @@ use Aculect\AICompanion\Connectors\MCP\AbilitiesRegistry;
 use Aculect\AICompanion\Connectors\MCP\MediaAbilities;
 use Aculect\AICompanion\Connectors\MCP\MediaAuditWindow;
 use Aculect\AICompanion\Connectors\MCP\McpToolAvailability;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -118,6 +119,41 @@ final class MediaAbilitiesTest extends TestCase {
 
 		self::assertSame( array( 301 ), array_column( $result['items'], 'id' ) );
 		self::assertSame( 1, $result['summary']['total_scanned'] );
+	}
+
+	/**
+	 * Cover literal suffixes and encoded delimiters in the attachment path.
+	 *
+	 * @return array<string,array{string,bool}>
+	 */
+	public static function attachment_links(): array {
+		return array(
+			'exact'          => array( 'report.pdf', true ),
+			'fragment'       => array( 'report.pdf#page=2', true ),
+			'query'          => array( 'report.pdf?download=1', true ),
+			'both'           => array( 'report.pdf?download=1#page=2', true ),
+			'longer path'    => array( 'report.pdfx?download=1', false ),
+			'encoded suffix' => array( 'report.pdf%23page=2', false ),
+			'foreign origin' => array( 'https://other.example/a%23b%3Fc/report.pdf', false ),
+		);
+	}
+
+	#[DataProvider( 'attachment_links' )]
+	public function test_audit_matches_attachment_links( string $link, bool $used ): void {
+		$this->attachment( 301, 'Report', 0, 'application/pdf', '' );
+		$base = 'https://example.com/a%23b%3Fc/';
+		$url  = $base . 'report.pdf';
+		$GLOBALS['aculect_ai_companion_test_post_meta'][301]['_source_url'] = $url;
+		$href = str_starts_with( $link, 'https://' ) ? $link : $base . $link;
+		$this->post( 40, 'post', 'publish', 'Link', '<a href="' . $href . '">Report</a>' );
+		$this->post( 41, 'post', 'publish', 'Denied', $url );
+		$GLOBALS['aculect_ai_companion_test_denied_post_ids'] = array( 41 );
+
+		$result = ( new MediaAbilities() )->audit_usage( array() );
+		$usage  = $result['items'][0]['usage'];
+		self::assertSame( ! $used, $usage['likely_unused'] );
+		self::assertSame( $used ? 1 : 0, $usage['content_matches'] );
+		self::assertSame( $used ? array( 'source_url' ) : array(), $usage['content_references'][0]['evidence'] ?? array() );
 	}
 
 	public function test_audit_uses_exact_image_ids_and_keeps_empty_body_featured_evidence(): void {

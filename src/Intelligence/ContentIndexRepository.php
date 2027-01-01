@@ -376,17 +376,7 @@ final class ContentIndexRepository {
 	 * @return list<int>
 	 */
 	public function linked_target_ids( int $source_id ): array {
-		global $wpdb;
-
-		$rows = $wpdb->get_col(
-			$wpdb->prepare(
-				'SELECT DISTINCT target_id FROM %i WHERE source_id = %d AND target_id IS NOT NULL',
-				Installer::link_graph_table(),
-				absint( $source_id )
-			)
-		);
-
-		return array_values( array_filter( array_map( 'absint', is_array( $rows ) ? $rows : array() ) ) );
+		return $this->link_graph_repository()->linked_target_ids( $source_id );
 	}
 
 	/**
@@ -396,44 +386,7 @@ final class ContentIndexRepository {
 	 * @return array<int, array{inbound_internal_links: int, outbound_internal_links: int}>
 	 */
 	public function internal_link_stats( array $object_ids ): array {
-		global $wpdb;
-
-		$object_ids = array_values( array_unique( array_filter( array_map( 'absint', array_slice( $object_ids, 0, 50 ) ) ) ) );
-		if ( array() === $object_ids ) {
-			return array();
-		}
-
-		$placeholders = implode( ', ', array_fill( 0, count( $object_ids ), '%d' ) );
-		$index_tbl    = Installer::content_index_table();
-		$link_tbl     = Installer::link_graph_table();
-		$rows         = $wpdb->get_results(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The IN list is bounded and built from integer placeholders.
-			$wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN placeholders are generated above from a bounded list.
-				"SELECT idx.object_id, COUNT(DISTINCT inbound.source_id) AS inbound_internal_links, COUNT(DISTINCT outbound.id) AS outbound_internal_links FROM %i idx LEFT JOIN %i inbound ON inbound.target_id = idx.object_id LEFT JOIN %i outbound ON outbound.source_id = idx.object_id AND outbound.target_id IS NOT NULL AND outbound.target_id > 0 WHERE idx.object_id IN ({$placeholders}) GROUP BY idx.object_id",
-				...array_merge( array( $index_tbl, $link_tbl, $link_tbl ), $object_ids )
-			),
-			ARRAY_A
-		);
-
-		$stats = array();
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			if ( ! is_array( $row ) ) {
-				continue;
-			}
-
-			$id = absint( $row['object_id'] ?? 0 );
-			if ( $id <= 0 ) {
-				continue;
-			}
-
-			$stats[ $id ] = array(
-				'inbound_internal_links'  => (int) ( $row['inbound_internal_links'] ?? 0 ),
-				'outbound_internal_links' => (int) ( $row['outbound_internal_links'] ?? 0 ),
-			);
-		}
-
-		return $stats;
+		return $this->link_graph_repository()->internal_link_stats( $object_ids );
 	}
 
 	/**
@@ -444,52 +397,7 @@ final class ContentIndexRepository {
 	 * @return array<string, array{total: int, source_total: int, target_total: int}>
 	 */
 	public function internal_link_anchor_usage( array $anchors, int $source_id = 0 ): array {
-		global $wpdb;
-
-		$anchors = array_values(
-			array_unique(
-				array_filter(
-					array_map(
-						fn ( string $anchor ): string => $this->text( $anchor, 255 ),
-						array_slice( $anchors, 0, 50 )
-					)
-				)
-			)
-		);
-		if ( array() === $anchors ) {
-			return array();
-		}
-
-		$placeholders = implode( ', ', array_fill( 0, count( $anchors ), '%s' ) );
-		$rows         = $wpdb->get_results(
-			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The IN list is bounded and built from string placeholders.
-			$wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IN placeholders are generated above from a bounded list.
-				"SELECT anchor_text, COUNT(*) AS total, COUNT(DISTINCT source_id) AS source_total, COUNT(DISTINCT target_id) AS target_total, SUM(CASE WHEN source_id = %d THEN 1 ELSE 0 END) AS source_matches FROM %i WHERE anchor_text IN ({$placeholders}) GROUP BY anchor_text",
-				...array_merge( array( absint( $source_id ), Installer::link_graph_table() ), $anchors )
-			),
-			ARRAY_A
-		);
-
-		$usage = array();
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			if ( ! is_array( $row ) ) {
-				continue;
-			}
-
-			$key = $this->normalized_anchor_key( (string) ( $row['anchor_text'] ?? '' ) );
-			if ( '' === $key ) {
-				continue;
-			}
-
-			$usage[ $key ] = array(
-				'total'        => (int) ( $row['total'] ?? 0 ),
-				'source_total' => (int) ( $row['source_matches'] ?? 0 ),
-				'target_total' => (int) ( $row['target_total'] ?? 0 ),
-			);
-		}
-
-		return $usage;
+		return $this->link_graph_repository()->internal_link_anchor_usage( $anchors, $source_id );
 	}
 
 	/**
@@ -1521,6 +1429,13 @@ final class ContentIndexRepository {
 	}
 
 	/**
+	 * Return the focused link-graph repository behind this compatibility facade.
+	 */
+	private function link_graph_repository(): LinkGraphRepository {
+		return new LinkGraphRepository();
+	}
+
+	/**
 	 * Normalize a bounded limit.
 	 *
 	 * @param mixed $value Raw limit.
@@ -1587,15 +1502,6 @@ final class ContentIndexRepository {
 		$text = sanitize_text_field( is_scalar( $value ) ? (string) $value : '' );
 
 		return substr( $text, 0, $limit );
-	}
-
-	/**
-	 * Normalize anchor text for usage-map keys.
-	 *
-	 * @param string $anchor Anchor text.
-	 */
-	private function normalized_anchor_key( string $anchor ): string {
-		return trim( strtolower( preg_replace( '/\s+/', ' ', $anchor ) ?? '' ) );
 	}
 
 	/**

@@ -128,46 +128,65 @@ final class MediaAbilities extends AbstractAbilityService {
 		$per_page           = max( 1, min( self::MEDIA_AUDIT_MAX_PER_PAGE, absint( $args['per_page'] ?? 20 ) ) );
 		$content_scan_limit = max( 0, min( self::MEDIA_AUDIT_MAX_CONTENT_SCAN_LIMIT, absint( $args['content_scan_limit'] ?? 100 ) ) );
 		$status_filter      = sanitize_key( (string) ( $args['status_filter'] ?? 'all' ) );
-		$allowed_filters    = array( 'all', 'unused', 'missing_alt', 'attached', 'unattached', 'used' );
+		$allowed_filters    = array( 'all', 'unused', 'unverified', 'missing_alt', 'attached', 'unattached', 'used' );
 		if ( ! in_array( $status_filter, $allowed_filters, true ) ) {
 			$status_filter = 'all';
 		}
 
-		$attachments = $this->readable_editable_attachments( $args );
-		$total       = count( $attachments );
-		$usage       = $content_scan_limit > 0 ? $this->attachment_usage_map( $attachments, $content_scan_limit ) : array();
-		$items       = array();
-		$summary     = array(
+		$attachment_window = $this->readable_editable_attachment_window( $args );
+		$attachments       = $attachment_window['items'];
+		$total             = count( $attachments );
+		$usage             = MediaUsageScanner::scan( $attachments, $content_scan_limit, self::DEFAULT_POST_STATUSES );
+		$items             = array();
+		$summary           = array(
 			'total_scanned'    => $total,
 			'attached'         => 0,
 			'unattached'       => 0,
 			'used'             => 0,
 			'likely_unused'    => 0,
+			'unverified'       => 0,
 			'missing_alt'      => 0,
 			'with_caption'     => 0,
 			'with_description' => 0,
 		);
 
+		$matched = 0;
+		$offset  = ( $page - 1 ) * $per_page;
 		foreach ( $attachments as $attachment ) {
-			$item = $this->media_audit_item( $attachment, $usage[ $attachment->ID ] ?? array() );
+			$item = $this->media_audit_item( $attachment, $usage['matches'][ $attachment->ID ] ?? array(), 'complete' === $usage['status'] );
 			$this->increment_media_summary( $summary, $item );
 			if ( ! $this->media_item_matches_filter( $item, $status_filter ) ) {
 				continue;
 			}
 
-			$items[] = $item;
+			// Filtering and totals need only flags. Resolve presentation data for this page.
+			if ( $matched++ >= $offset && count( $items ) < $per_page ) {
+				$items[] = $item + array(
+					'title'      => get_the_title( $attachment ),
+					'source_url' => wp_get_attachment_url( $attachment->ID ),
+					'parent'     => $this->attachment_parent_summary( (int) $attachment->post_parent ),
+					'dimensions' => $this->attachment_dimensions( (int) $attachment->ID ),
+				);
+			}
 		}
 
 		return array(
-			'items'        => array_slice( $items, ( $page - 1 ) * $per_page, $per_page ),
-			'total'        => count( $items ),
+			'items'        => $items,
+			'total'        => $matched,
 			'page'         => $page,
 			'per_page'     => $per_page,
 			'summary'      => $summary,
 			'bounds'       => array(
 				'attachments_considered' => $total,
 				'content_scan_limit'     => $content_scan_limit,
-				'content_scan_truncated' => ( $usage['__scanned_posts'] ?? 0 ) >= $content_scan_limit && $content_scan_limit > 0,
+				'content_scan_truncated' => 'partial' === $usage['status'],
+				'content_scan_status'    => $usage['status'],
+				'window_limit'           => MediaAuditWindow::MAX_SIZE,
+				'before_id'              => $attachment_window['before_id'],
+				'newest_id'              => $attachment_window['newest_id'],
+				'oldest_id'              => $attachment_window['oldest_id'],
+				'has_more'               => $attachment_window['has_more'],
+				'next_before_id'         => $attachment_window['next_before_id'],
 			),
 			'safety'       => array(
 				'read_only'                 => true,
@@ -635,16 +654,17 @@ final class MediaAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Return attachments the current user can read and edit.
+	 * Return one bounded attachment window and its continuation state.
 	 *
 	 * @param array<string, mixed> $args Audit arguments.
-	 * @return list<\WP_Post>
+	 * @return array{items:list<\WP_Post>,before_id:int|null,newest_id:int|null,oldest_id:int|null,has_more:bool|null,next_before_id:int|null}
 	 */
-	private function readable_editable_attachments( array $args ): array {
-		$query = array(
+	private function readable_editable_attachment_window( array $args ): array {
+		$before_id = absint( $args['before_id'] ?? 0 );
+		$query     = array(
 			'post_type'              => 'attachment',
 			'post_status'            => $this->statuses_from_args( $args, array( 'inherit' ) ),
-			'posts_per_page'         => self::MEDIA_AUDIT_MAX_PER_PAGE * 5,
+			'posts_per_page'         => MediaAuditWindow::MAX_SIZE + 1,
 			'perm'                   => 'readable',
 			'orderby'                => 'ID',
 			'order'                  => 'DESC',
@@ -663,98 +683,74 @@ final class MediaAbilities extends AbstractAbilityService {
 			$query['post_parent'] = absint( $args['parent_id'] );
 		}
 
-		$posts = function_exists( 'get_posts' ) ? get_posts( $query ) : array();
+		$is_visible = function ( \WP_Post $post ) use ( $query ): bool {
+			if ( 'attachment' !== $post->post_type || ! in_array( $post->post_status, (array) $query['post_status'], true ) ) {
+				return false;
+			}
+			if ( isset( $query['post_parent'] ) && (int) $query['post_parent'] !== (int) $post->post_parent ) {
+				return false;
+			}
+			if ( isset( $query['post_mime_type'] ) && ! $this->mime_matches_filter( $post->post_mime_type, (string) $query['post_mime_type'] ) ) {
+				return false;
+			}
 
-		return array_values(
-			array_filter(
-				$posts,
-				function ( mixed $post ) use ( $query ): bool {
-					if ( ! $post instanceof \WP_Post || 'attachment' !== $post->post_type ) {
-						return false;
-					}
-					if ( ! in_array( $post->post_status, (array) $query['post_status'], true ) ) {
-						return false;
-					}
-					if ( isset( $query['post_parent'] ) && (int) $query['post_parent'] !== (int) $post->post_parent ) {
-						return false;
-					}
-					if ( isset( $query['post_mime_type'] ) && ! $this->mime_matches_filter( $post->post_mime_type, (string) $query['post_mime_type'] ) ) {
-						return false;
-					}
+			return ContentIntelligenceAccess::can_read_media( $post );
+		};
 
-					return ContentIntelligenceAccess::can_read_media( $post );
-				}
-			)
+		return MediaAuditWindow::scan(
+			$before_id,
+			fn ( int $cursor ): array => $this->query_attachment_window( $query, $cursor ),
+			$is_visible
 		);
 	}
 
 	/**
-	 * Return compact content usage for each attachment ID.
+	 * Query one attachment window, applying the additive ID cursor when available.
 	 *
-	 * @param array $attachments Attachment posts.
-	 * @param int   $limit       Maximum content posts to scan.
-	 * @phpstan-param list<\WP_Post> $attachments
-	 * @return array<int|string, mixed>
+	 * @param array<string, mixed> $query     Attachment query.
+	 * @param int                  $before_id Exclusive upper ID bound.
+	 * @return list<\WP_Post>
 	 */
-	private function attachment_usage_map( array $attachments, int $limit ): array {
-		$scanned_posts = 0;
-		$map           = array();
-		if ( array() === $attachments || $limit <= 0 || ! function_exists( 'get_posts' ) ) {
-			return array( '__scanned_posts' => 0 );
+	private function query_attachment_window( array $query, int $before_id ): array {
+		if ( ! function_exists( 'get_posts' ) ) {
+			return array();
 		}
 
-		$attachments_by_id = array();
-		foreach ( $attachments as $attachment ) {
-			$attachments_by_id[ (int) $attachment->ID ] = array(
-				'url' => (string) wp_get_attachment_url( (int) $attachment->ID ),
-			);
+		if ( $before_id <= 0 || ! function_exists( 'add_filter' ) || ! function_exists( 'remove_filter' ) || ! isset( $GLOBALS['wpdb'] ) || ! is_object( $GLOBALS['wpdb'] ) ) {
+			return $this->filter_attachment_posts( get_posts( $query ) );
 		}
 
-		$posts = get_posts(
-			array(
-				'post_type'              => 'any',
-				'post_status'            => self::DEFAULT_POST_STATUSES,
-				'posts_per_page'         => $limit,
-				'perm'                   => 'readable',
-				'orderby'                => 'modified',
-				'order'                  => 'DESC',
-				'no_found_rows'          => true,
-				'update_post_meta_cache' => true,
-				'update_post_term_cache' => false,
-			)
-		);
+		$wpdb = $GLOBALS['wpdb'];
+		if ( ! isset( $wpdb->posts ) || ! is_string( $wpdb->posts ) || '' === $wpdb->posts || ! method_exists( $wpdb, 'prepare' ) ) {
+			return $this->filter_attachment_posts( get_posts( $query ) );
+		}
 
-		foreach ( $posts as $post ) {
-			if ( ! $post instanceof \WP_Post || 'attachment' === $post->post_type || ! ContentIntelligenceAccess::can_read_content( $post ) ) {
-				continue;
+		$query_marker                        = 'aculect_media_audit_before_' . $before_id;
+		$query['aculect_media_audit_cursor'] = $query_marker;
+		$where_filter                        = static function ( string $where, mixed $query_object ) use ( $wpdb, $before_id, $query_marker ): string {
+			if ( ! $query_object instanceof \WP_Query || $query_object->get( 'aculect_media_audit_cursor' ) !== $query_marker ) {
+				return $where;
 			}
 
-			++$scanned_posts;
-			foreach ( $attachments_by_id as $attachment_id => $attachment_data ) {
-				$matches = $this->attachment_matches_content( $attachment_id, (string) $attachment_data['url'], $post );
-				if ( array() === $matches ) {
-					continue;
-				}
-
-				$map[ $attachment_id ] = array_merge(
-					$map[ $attachment_id ] ?? array(),
-					array(
-						array(
-							'post_id'  => (int) $post->ID,
-							'title'    => get_the_title( $post ),
-							'type'     => $post->post_type,
-							'status'   => $post->post_status,
-							'link'     => get_permalink( $post ),
-							'evidence' => $matches,
-						),
-					)
-				);
-			}
+			return $where . $wpdb->prepare( " AND {$wpdb->posts}.ID < %d", $before_id );
+		};
+		add_filter( 'posts_where', $where_filter, 10, 2 );
+		$query['suppress_filters'] = false;
+		try {
+			return $this->filter_attachment_posts( get_posts( $query ) );
+		} finally {
+			remove_filter( 'posts_where', $where_filter, 10 );
 		}
+	}
 
-		$map['__scanned_posts'] = $scanned_posts;
-
-		return $map;
+	/**
+	 * Keep query results typed before window sorting and access checks.
+	 *
+	 * @param array<int,mixed> $posts Query results.
+	 * @return list<\WP_Post>
+	 */
+	private function filter_attachment_posts( array $posts ): array {
+		return array_values( array_filter( $posts, static fn ( mixed $post ): bool => $post instanceof \WP_Post ) );
 	}
 
 	/**
@@ -762,26 +758,21 @@ final class MediaAbilities extends AbstractAbilityService {
 	 *
 	 * @param \WP_Post $attachment    Attachment post.
 	 * @param array    $content_usage Content references.
-	 * @phpstan-param list<array<string,mixed>> $content_usage
+	 * @param bool     $complete Whether the query exhausted the eligible sample.
+	 * @phpstan-param array{count?:int,references?:list<array<string,mixed>>} $content_usage
 	 * @return array<string, mixed>
 	 */
-	private function media_audit_item( \WP_Post $attachment, array $content_usage ): array {
+	private function media_audit_item( \WP_Post $attachment, array $content_usage, bool $complete ): array {
 		$attachment_id = (int) $attachment->ID;
 		$alt_text      = trim( (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) );
 		$caption       = trim( wp_strip_all_tags( (string) $attachment->post_excerpt ) );
 		$description   = trim( wp_strip_all_tags( (string) $attachment->post_content ) );
-		$dimensions    = $this->attachment_dimensions( $attachment_id );
-		$parent        = $this->attachment_parent_summary( (int) $attachment->post_parent );
 		$used          = (int) $attachment->post_parent > 0 || array() !== $content_usage;
 
 		return array(
 			'id'              => $attachment_id,
-			'title'           => get_the_title( $attachment ),
 			'status'          => $attachment->post_status,
 			'mime_type'       => $attachment->post_mime_type,
-			'source_url'      => wp_get_attachment_url( $attachment_id ),
-			'parent'          => $parent,
-			'dimensions'      => $dimensions,
 			'has_alt_text'    => '' !== $alt_text,
 			'has_caption'     => '' !== $caption,
 			'has_description' => '' !== $description,
@@ -789,9 +780,10 @@ final class MediaAbilities extends AbstractAbilityService {
 			'usage'           => array(
 				'attached'           => (int) $attachment->post_parent > 0,
 				'likely_used'        => $used,
-				'likely_unused'      => ! $used,
-				'content_matches'    => count( $content_usage ),
-				'content_references' => array_slice( $content_usage, 0, 5 ),
+				'likely_unused'      => ! $used && $complete,
+				'unverified'         => ! $used && ! $complete,
+				'content_matches'    => $content_usage['count'] ?? 0,
+				'content_references' => $content_usage['references'] ?? array(),
 			),
 		);
 	}
@@ -857,37 +849,6 @@ final class MediaAbilities extends AbstractAbilityService {
 	}
 
 	/**
-	 * Return evidence that an attachment likely appears in post content.
-	 *
-	 * @param int      $attachment_id Attachment ID.
-	 * @param string   $source_url    Public attachment URL.
-	 * @param \WP_Post $post          Content post.
-	 * @return list<string>
-	 */
-	private function attachment_matches_content( int $attachment_id, string $source_url, \WP_Post $post ): array {
-		$content = (string) $post->post_content;
-		if ( '' === $content ) {
-			return array();
-		}
-
-		$matches = array();
-		if ( str_contains( $content, 'wp-image-' . $attachment_id ) ) {
-			$matches[] = 'wp_image_class';
-		}
-		if ( str_contains( $content, '"id":' . $attachment_id ) || str_contains( $content, '"id": ' . $attachment_id ) ) {
-			$matches[] = 'block_attribute_id';
-		}
-		if ( '' !== $source_url && str_contains( $content, $source_url ) ) {
-			$matches[] = 'source_url';
-		}
-		if ( (int) get_post_thumbnail_id( $post ) === $attachment_id ) {
-			$matches[] = 'featured_media';
-		}
-
-		return array_values( array_unique( $matches ) );
-	}
-
-	/**
 	 * Increment audit summary counts.
 	 *
 	 * @param array<string, int>   $summary Summary counts.
@@ -899,6 +860,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		$summary['attached']         += ! empty( $usage['attached'] ) ? 1 : 0;
 		$summary['unattached']       += empty( $usage['attached'] ) ? 1 : 0;
 		$summary['used']             += ! empty( $usage['likely_used'] ) ? 1 : 0;
+		$summary['unverified']       += ! empty( $usage['unverified'] ) ? 1 : 0;
 		$summary['likely_unused']    += ! empty( $usage['likely_unused'] ) ? 1 : 0;
 		$summary['missing_alt']      += empty( $item['has_alt_text'] ) ? 1 : 0;
 		$summary['with_caption']     += ! empty( $item['has_caption'] ) ? 1 : 0;
@@ -915,6 +877,7 @@ final class MediaAbilities extends AbstractAbilityService {
 		$usage = is_array( $item['usage'] ?? null ) ? $item['usage'] : array();
 
 		return match ( $filter ) {
+			'unverified' => ! empty( $usage['unverified'] ),
 			'unused' => ! empty( $usage['likely_unused'] ),
 			'missing_alt' => empty( $item['has_alt_text'] ),
 			'attached' => ! empty( $usage['attached'] ),

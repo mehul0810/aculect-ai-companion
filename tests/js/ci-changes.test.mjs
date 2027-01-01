@@ -311,6 +311,11 @@ test( 'consolidated workflows retain supported integration proofs', () => {
 		)
 	);
 	const packaged = read( 'package-proof.yml' );
+	assert.ok(
+		packaged.includes(
+			'aculect-approval-proof/contract.php disposable-loopback "$EXPECTED_SHA256"'
+		)
+	);
 	assert.ok( packaged.includes( 'workflow-admin.mjs' ) );
 	assert.ok( ! packaged.includes( 'wp-options-retry-cache.php' ) );
 	assert.ok( ! packaged.includes( 'Integration/Workflows' ) );
@@ -330,7 +335,16 @@ test( 'consolidated workflows retain supported integration proofs', () => {
 		assert.ok( compatibility.includes( version ) );
 	}
 	assert.match( ci, /php-version: "8\.2"/ );
-	for ( const version of [ '"6.9"', '"7.0"', '"7.1"', '"7.2"' ] ) {
+	for ( const version of [
+		'"6.5"',
+		'"6.6"',
+		'"6.7"',
+		'"6.8"',
+		'"6.9"',
+		'"7.0"',
+		'"7.1"',
+		'"7.2"',
+	] ) {
 		assert.ok( compatibility.includes( version ) );
 	}
 	assert.doesNotMatch( compatibility, /"7\.2-(?:beta|RC)/i );

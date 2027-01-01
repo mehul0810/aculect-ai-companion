@@ -66,6 +66,7 @@ export function checkPlan( mode ) {
 	}
 	if ( mode === 'release' ) {
 		plan.push(
+			[ 'npm', 'audit', '--include=dev', '--audit-level=high' ],
 			[ 'npm', 'run', 'smoke:mcp-local' ],
 			[ 'npm', 'run', 'smoke:release-fixture' ]
 		);

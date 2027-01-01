@@ -44,6 +44,12 @@ test( 'release preflight includes local checks and no-secret smoke, never public
 	const local = checkPlan( 'local' );
 	const release = checkPlan( 'release' );
 	assert.deepEqual( release.slice( 0, local.length ), local );
+	assert.ok(
+		release.some(
+			( cmd ) =>
+				cmd.join( ' ' ) === 'npm audit --include=dev --audit-level=high'
+		)
+	);
 	assert.ok( release.some( ( cmd ) => cmd.includes( 'smoke:mcp-local' ) ) );
 	assert.ok(
 		release.some( ( cmd ) => cmd.includes( 'smoke:release-fixture' ) )

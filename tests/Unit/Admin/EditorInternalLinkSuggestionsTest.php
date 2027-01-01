@@ -313,7 +313,7 @@ final class EditorInternalLinkSuggestionsWpdb {
 	public function get_results( string $query, string $output ): array {
 		unset( $output );
 
-		if ( str_contains( $query, 'COUNT(DISTINCT inbound.source_id)' ) && str_contains( $query, 'idx.object_id IN' ) ) {
+		if ( str_contains( $query, 'AS inbound_internal_links' ) && str_contains( $query, 'idx.object_id IN' ) ) {
 			return array_values( $this->link_stats );
 		}
 

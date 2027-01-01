@@ -23,6 +23,8 @@ const minimums = {
 	colord: '2.9.4',
 	compression: '1.8.2',
 	'cross-spawn': '7.1.1',
+	'css-what': '8.1.0',
+	domutils: '4.1.2',
 	'fast-uri': '3.1.9',
 	'follow-redirects': '1.16.2',
 	hono: '4.13.26',
@@ -33,6 +35,7 @@ const minimums = {
 	'launch-editor': '2.14.2',
 	'markdown-it': '14.3.3',
 	moment: '2.31.0',
+	parse5: '8.1.1',
 	'postcss-selector-parser': '7.2.1',
 	'proxy-addr': '2.0.8',
 	'puppeteer-core': '25.16.0',
@@ -43,6 +46,7 @@ const minimums = {
 	'source-map-js': '1.2.2',
 	terser: '5.51.3',
 	'webpack-dev-middleware': '7.4.6',
+	'websocket-driver': '0.8.3',
 	zod: '4.6.6',
 };
 
@@ -459,4 +463,22 @@ test( 'WordPress can load Puppeteer and its BiDi parser accepts valid protocol i
 		subscription
 	);
 	assert.throws( () => Session.parseSubscribeParams( { events: [ 42 ] } ) );
+} );
+
+test( 'patched parsers and websocket driver still work through their consumers', () => {
+	const { JSDOM } = toolingRequire( 'jsdom' );
+	const dom = new JSDOM( '<p>Example</p>' );
+	assert.equal(
+		dom.window.document.querySelector( 'p' ).textContent,
+		'Example'
+	);
+	dom.window.close();
+
+	const { optimize } = toolingRequire( 'svgo' );
+	const svg = optimize(
+		'<svg xmlns="http://www.w3.org/2000/svg"><style>.red{fill:red}</style><path class="red" d="M0 0H10V10Z"/></svg>'
+	);
+	assert.match( svg.data, /red|#f00/ );
+	const server = toolingRequire( 'sockjs' ).createServer();
+	assert.equal( typeof server.installHandlers, 'function' );
 } );

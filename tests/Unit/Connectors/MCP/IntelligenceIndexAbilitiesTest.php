@@ -499,15 +499,25 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 		self::assertSame( 10, $result['per_page'] );
 		self::assertSame( 15, $result['action_queue']['total'] );
 
-		$abilities = new IntelligenceIndexAbilities();
+		$abilities                 = new IntelligenceIndexAbilities();
 		$this->wpdb->graph_windows = array();
-		$larger = $abilities->audit_internal_links( array( 'per_page' => 20, 'queue_limit' => 1 ) );
+		$larger                    = $abilities->audit_internal_links(
+			array(
+				'per_page'    => 20,
+				'queue_limit' => 1,
+			)
+		);
 		self::assertSame( array( array( 20, 0 ) ), $this->wpdb->graph_windows );
 		self::assertCount( 20, $larger['items'] );
 		self::assertSame( 3, $larger['action_queue']['total'] );
 
 		$this->wpdb->graph_windows = array();
-		$later = $abilities->audit_internal_links( array( 'page' => 2, 'per_page' => 5 ) );
+		$later                     = $abilities->audit_internal_links(
+			array(
+				'page'     => 2,
+				'per_page' => 5,
+			)
+		);
 		self::assertSame( array( array( 5, 5 ), array( 15, 0 ) ), $this->wpdb->graph_windows );
 		self::assertSame( 1006, $later['items'][0]['id'] );
 		self::assertSame( 1001, $later['action_queue']['items'][0]['post_id'] );
@@ -526,8 +536,8 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 				'post_title'  => 'Visible page',
 			)
 		);
-		$this->wpdb->rows['content-11'] = $this->indexedContentRow( 11, 'Visible page', 'Indexed summary.' );
-		$this->wpdb->fail_next_window   = true;
+		$this->wpdb->rows['content-11']                 = $this->indexedContentRow( 11, 'Visible page', 'Indexed summary.' );
+		$this->wpdb->fail_next_window                   = true;
 		$result = ( new IntelligenceIndexAbilities() )->audit_internal_links( array() );
 		self::assertSame( array(), $result['items'] );
 		self::assertSame( array( 11 ), array_column( $result['action_queue']['items'], 'post_id' ) );
@@ -631,27 +641,49 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 				)
 			);
 		}
-		$this->wpdb->rows['content-101']    = $this->indexedContentRow(
+		$this->wpdb->rows['content-101']                      = $this->indexedContentRow(
 			101,
 			'Source Guide',
 			'Source guide about link strategy.',
 			array( 'content' )
 		);
-		$this->wpdb->rows['content-202']    = $this->indexedContentRow(
+		$this->wpdb->rows['content-202']                      = $this->indexedContentRow(
 			202,
 			'Internal Link Strategy',
 			'Practical internal link strategy for content teams.',
 			array( 'content' )
 		);
-		$this->wpdb->rows['content-303']    = $this->indexedContentRow(
+		$this->wpdb->rows['content-303']                      = $this->indexedContentRow(
 			303,
 			'Already Linked Target',
 			'Internal link strategy already linked from the source.',
 			array( 'content' )
 		);
-		$GLOBALS['aculect_ai_companion_test_posts'][303] = new \WP_Post( array( 'ID' => 303, 'post_type' => 'page', 'post_status' => 'publish' ) );
-		$this->wpdb->linked_target_ids[101] = array( 303 );
-		$this->wpdb->link_stats             = array(
+		$GLOBALS['aculect_ai_companion_test_posts'][303]      = new \WP_Post(
+			array(
+				'ID'          => 303,
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+			)
+		);
+		$GLOBALS['aculect_ai_companion_test_posts'][304]      = new \WP_Post(
+			array(
+				'ID'          => 304,
+				'post_type'   => 'page',
+				'post_status' => 'private',
+			)
+		);
+		$GLOBALS['aculect_ai_companion_test_posts'][305]      = new \WP_Post(
+			array(
+				'ID'            => 305,
+				'post_type'     => 'page',
+				'post_status'   => 'publish',
+				'post_password' => 'protected',
+			)
+		);
+		$GLOBALS['aculect_ai_companion_test_denied_post_ids'] = array( 304 );
+		$this->wpdb->linked_target_ids[101]                   = array( 304, 303, 305, 306 );
+		$this->wpdb->link_stats                               = array(
 			101 => array(
 				'object_id'               => 101,
 				'inbound_internal_links'  => 2,
@@ -663,7 +695,7 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 				'outbound_internal_links' => 2,
 			),
 		);
-		$this->wpdb->anchor_usage           = array(
+		$this->wpdb->anchor_usage                             = array(
 			array(
 				'anchor_text'    => 'Internal Link Strategy',
 				'total'          => 3,
@@ -681,6 +713,12 @@ final class IntelligenceIndexAbilitiesTest extends TestCase {
 			)
 		);
 
+		self::assertSame( array( 303 ), $result['already_linked_ids'] );
+		self::assertSame( 1, $this->wpdb->aggregate_reads, 'Only the administrator summary should be queried.' );
+		$GLOBALS['aculect_ai_companion_test_denied_caps'] = array( 'manage_options' );
+		$this->wpdb->aggregate_reads                      = 0;
+		( new IntelligenceIndexAbilities() )->find_related( array( 'query' => 'strategy' ) );
+		self::assertSame( 0, $this->wpdb->aggregate_reads, 'Related results need no global counts for editors.' );
 		self::assertSame( 1, $result['total'] );
 		self::assertSame( 202, $result['items'][0]['post_id'] );
 		self::assertSame( 'Internal Link Strategy', $result['items'][0]['anchor_text'] );
@@ -993,6 +1031,13 @@ final class IntelligenceIndexMemoryWpdb {
 	public array $linked_target_ids = array();
 
 	/**
+	 * Number of global counts or summaries during discovery.
+	 *
+	 * @var int
+	 */
+	public int $aggregate_reads = 0;
+
+	/**
 	 * Internal-link stats keyed by object ID.
 	 *
 	 * @var array<int, array<string, mixed>>
@@ -1000,10 +1045,14 @@ final class IntelligenceIndexMemoryWpdb {
 	public array $link_stats = array();
 
 	public int $graph_counts = 0;
-	/** @var list<array{int,int}> Graph detail LIMIT/OFFSET pairs. */
-	public array $graph_windows = array();
+	/**
+	 * Graph detail LIMIT/OFFSET pairs.
+	 *
+	 * @var list<array{int,int}>
+	 */
+	public array $graph_windows   = array();
 	public bool $fail_next_window = false;
-	public string $last_error = '';
+	public string $last_error     = '';
 
 	/**
 	 * Existing anchor usage aggregate rows.
@@ -1026,6 +1075,9 @@ final class IntelligenceIndexMemoryWpdb {
 	 * @param mixed  ...$args Prepared values.
 	 */
 	public function prepare( string $query, mixed ...$args ): string {
+		if ( str_contains( $query, 'SELECT COUNT(*) FROM' ) || str_contains( $query, 'latest_indexed_at' ) ) {
+			++$this->aggregate_reads;
+		}
 		$this->last_args = $args;
 
 		return $query;
@@ -1067,8 +1119,8 @@ final class IntelligenceIndexMemoryWpdb {
 
 		if ( str_contains( $query, 'SELECT idx.* FROM (' ) ) {
 			list( $limit, $offset ) = array_slice( $this->last_args, -2 );
-			$this->graph_windows[] = array( $limit, $offset );
-			$this->last_error = '';
+			$this->graph_windows[]  = array( $limit, $offset );
+			$this->last_error       = '';
 			if ( $this->fail_next_window ) {
 				$this->last_error       = 'Synthetic detail failure';
 				$this->fail_next_window = false;
@@ -1086,7 +1138,7 @@ final class IntelligenceIndexMemoryWpdb {
 			);
 		}
 
-		if ( str_contains( $query, 'COUNT(DISTINCT inbound.source_id)' ) && str_contains( $query, 'idx.object_id IN' ) ) {
+		if ( str_contains( $query, 'AS inbound_internal_links' ) && str_contains( $query, 'idx.object_id IN' ) ) {
 			return array_values( $this->link_stats );
 		}
 
@@ -1182,7 +1234,10 @@ final class IntelligenceIndexMemoryWpdb {
 	public function get_row( string $query, string $output ): ?array {
 		unset( $output );
 		if ( str_contains( $query, 'information_schema.TABLES' ) ) {
-			return array( 'Name' => (string) ( $this->last_args[0] ?? '' ), 'Engine' => 'InnoDB' );
+			return array(
+				'Name'   => (string) ( $this->last_args[0] ?? '' ),
+				'Engine' => 'InnoDB',
+			);
 		}
 
 		if ( str_contains( $query, 'AS orphan_count' ) ) {
@@ -1239,8 +1294,8 @@ final class IntelligenceIndexMemoryWpdb {
 		$rows   = $this->content_rows();
 		$counts = array( 'total' => count( $rows ) );
 		foreach ( $rows as $row ) {
-			$inbound = (int) ( $row['inbound_internal_links'] ?? 0 );
-			$flags   = array(
+			$inbound               = (int) ( $row['inbound_internal_links'] ?? 0 );
+			$flags                 = array(
 				'orphan'      => 0 === $inbound,
 				'underlinked' => 1 === $inbound,
 				'thin'        => (int) ( $row['word_count'] ?? 0 ) <= 300,

@@ -46,7 +46,7 @@ Check that the details match your staging site. If the assistant can't get them,
 * **Content:** Plan an outline, save a draft or update an existing post, page or supported custom post type. Organize content with categories, tags and custom taxonomies.
 * **Internal linking:** Find gaps in existing articles, review suggested links and apply the ones you approve. Connecting an assistant never inserts links by itself.
 * **SEO:** Update titles, meta descriptions and focus keywords with a supported SEO plugin. With the relevant Rank Math modules active, review recent 404s and check proposed redirects before saving.
-* **Media and comments:** Find, upload or attach media, review the moderation queue and reply to readers.
+* **Media and comments:** Find, upload or attach media, review the moderation queue and reply to readers. Media audits scan a limited set of recent posts. Review likely unused files before removing them.
 * **Navigation:** Preview and confirm edits to existing menu links and submenus in supported classic, hybrid and block themes. These tools don't create menus or items or edit dynamic, custom or inline template navigation.
 
 = You decide what your assistant can change =
@@ -177,6 +177,8 @@ The installable ZIP includes built assets and production PHP dependencies. For s
 
 = 0.9.0 =
 
+* Restricted existing internal-link target IDs to currently authorized content.
+* Corrected media ID matching and featured-image detection on empty posts. Unmatched media now shows as unverified when the content scan is disabled or incomplete. Media audits can continue into older attachment windows.
 * Restored discovery of existing WordPress 7.2 Core site and environment abilities while preserving WordPress permission checks and keeping new Core abilities off by default.
 * Preserved existing navigation spacer markup when WordPress 7.2 changes only the order of its HTML attributes.
 * Added confirmed editing of existing navigation links and submenus across classic, hybrid and block theme sources, with state checks and recovery revisions for block edits. Dynamic/custom navigation, inline template navigation and menu/item creation remain unsupported by the item tools.
